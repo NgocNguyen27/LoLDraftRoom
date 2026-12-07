@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.draft-room/
+grid-data/
+stl-hackathon-2026-grid-starter/
+.env
+.env.*
+*.sqlite*
+*.jsonl.zst
+.idea/workspace.xml
+.idea/shelf/

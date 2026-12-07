@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101217">
+  <meta name="description" content="Rehearse League of Legends tournament drafts with a local scouting assistant.">
+  <title>Draft Room</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span><span>Draft Room</span></div>
+    <div class="app-actions">
+      <span id="dataBadge" class="data-badge">Loading data</span>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="workspace-head">
+      <div>
+        <div class="eyebrow">LEAGUE OF LEGENDS <span></span> PRE-MATCH REHEARSAL</div>
+        <h1>Draft workspace</h1>
+        <p id="matchup">Loading draft…</p>
+      </div>
+      <button type="button" id="settingsButton" class="button subtle">Match settings</button>
+    </div>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section class="card flow" aria-label="Draft progress">
+      <div class="flow-top">
+        <div><span id="turnPill" class="turn-pill">GAME 1</span><h2 id="turnTitle">Loading draft</h2></div>
+        <div class="flow-actions">
+          <button type="button" class="button ghost" id="undoButton" disabled>↶ Undo</button>
+          <button type="button" class="button ghost" id="clearButton" disabled>Clear draft</button>
+          <button type="button" class="button accent" id="completeButton" hidden>Record result</button>
+        </div>
+      </div>
+      <div id="steps" class="steps" aria-label="Tournament pick and ban sequence"></div>
+    </section>
+    <div class="workspace">
+      <div class="side-column our-column">
+        <article id="ourTeam" class="team card" aria-label="Our team draft"></article>
+        <section class="analysis-card card our-analysis" aria-labelledby="assistantTitle">
+          <h2 id="assistantTitle">Draft assistant</h2>
+          <div id="recommendations" class="recommendations" aria-label="Our next action"></div>
+          <p id="recommendationContext" class="sample forecast-context"></p>
+          <section class="composition" aria-labelledby="compositionTitle">
+            <h3 id="compositionTitle">Composition checklist</h3>
+            <ul id="compositionChecklist" class="composition-checklist"></ul>
+            <p id="openRoles" class="sample"></p>
+          </section>
+        </section>
+      </div>
+      <section class="board" aria-label="Draft board">
+        <section id="draftScore" class="card draft-score" aria-labelledby="draftScoreTitle" hidden>
+          <div class="score-head">
+            <h2 id="draftScoreTitle">Draft edge</h2>
+            <span id="draftScorePhase" class="score-phase"></span>
+          </div>
+          <div id="draftScoreLabels" class="score-labels" aria-live="polite"></div>
+          <div id="draftScoreBar" class="score-bar" role="img"><span id="draftScoreFill"></span></div>
+          <p id="draftScoreNote" class="score-note"></p>
+          <p id="draftScoreDrivers" class="score-drivers"></p>
+          <section id="matchOutlook" class="match-outlook" aria-labelledby="matchOutlookTitle" hidden>
+            <h3 id="matchOutlookTitle">Win outlook</h3>
+            <dl class="outlook-grid" aria-live="polite">
+              <div><dt>Team, roster &amp; side</dt><dd id="strengthOutlook"></dd></div>
+              <div id="draftOutlookRow"><dt>Including draft</dt><dd id="draftOutlook"></dd></div>
+            </dl>
+            <p id="matchOutlookNote" class="score-note"></p>
+          </section>
+        </section>
+        <section id="fearlessTray" class="fearless-tray" aria-label="Champions locked by Fearless Draft" hidden></section>
+        <section class="card pool">
+          <div class="pool-head">
+            <div><h2>Champion pool</h2><p id="poolHint">Select a champion to record the current action.</p></div>
+            <label class="search"><span aria-hidden="true">⌕</span><input type="search" id="champSearch" placeholder="Search champions" aria-label="Search champions"></label>
+          </div>
+          <div class="pool-tools">
+            <div class="filters" id="filters" role="group" aria-label="Champion role">
+              <button type="button" data-role="All" aria-pressed="true">All roles</button><button type="button" data-role="Top" aria-pressed="false">Top</button><button type="button" data-role="Jungle" aria-pressed="false">Jungle</button><button type="button" data-role="Mid" aria-pressed="false">Mid</button><button type="button" data-role="Bot" aria-pressed="false">Bot</button><button type="button" data-role="Support" aria-pressed="false">Support</button>
+            </div>
+            <div class="pool-options">
+              <div class="composition-filter">
+                <label for="compositionFilter">Composition</label>
+                <select id="compositionFilter"><option value="">Any trait</option></select>
+              </div>
+              <label class="available"><input type="checkbox" id="availableOnly" checked> Available only</label>
+            </div>
+          </div>
+          <div id="champGrid" class="champ-grid" aria-label="Champions"></div>
+          <div class="pool-foot"><span id="poolCount"></span><button class="button ghost" type="button" id="skipButton" hidden>Skip ban</button></div>
+        </section>
+      </section>
+      <div class="side-column opponent-column">
+        <article id="opponentTeam" class="team card" aria-label="Opponent draft"></article>
+        <section class="analysis-card card opponent-analysis" aria-labelledby="opponentTitle">
+          <h2 id="opponentTitle">Opponent predictions</h2>
+          <div id="opponentRecommendations" class="recommendations" aria-label="Opponent's next action"></div>
+          <p id="opponentContext" class="sample forecast-context"></p>
+        </section>
+      </div>
+    </div>
+    <footer>Draft Room isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Champion artwork via Data Dragon.</footer>
+  </main>
+  <dialog id="recommendationDialog" aria-labelledby="recommendationTitle">
+    <div class="dialog-head">
+      <div><h2 id="recommendationTitle"></h2><p id="recommendationSubtitle" class="sample"></p></div>
+      <button type="button" class="button ghost close-dialog" aria-label="Close recommendation">×</button>
+    </div>
+    <div id="recommendationEvidence"></div>
+  </dialog>
+  <dialog id="settingsDialog">
+    <form id="settingsForm">
+      <header class="dialog-head"><div><h2>Match settings</h2><p>Choose the teams and tournament rules for this rehearsal.</p></div><button type="button" class="button ghost close-dialog" aria-label="Close settings">×</button></header>
+      <div class="form-grid">
+        <label id="demoTeamField">Our team<input name="team" list="teamOptions" maxlength="60" required></label>
+        <label id="demoOpponentField">Opponent<input name="opponent" list="teamOptions" maxlength="60" required></label>
+        <label id="gridTeamField" hidden>Our team<select name="gridTeam" required disabled></select></label>
+        <label id="gridOpponentField" hidden>Opponent<select name="gridOpponent" required disabled></select></label>
+        <label>Our map side<select name="side"><option value="blue">Blue</option><option value="red">Red</option></select></label>
+        <label>First draft pick<select name="first"><option value="blue">Blue side</option><option value="red">Red side</option></select></label>
+        <label>Series format<select name="format"><option value="1">Best of 1</option><option value="3">Best of 3</option><option value="5">Best of 5</option></select></label>
+        <label>Scouting data<select name="source"><option value="demo">Synthetic demo</option><option value="grid">Local GRID import</option></select></label>
+        <label class="check full"><input type="checkbox" name="fearless"> Full Fearless Draft <small>Prior picks by both teams are unavailable across the series.</small></label>
+        <label class="full">Our comfort champions <span class="muted">(optional)</span><input name="comfort" placeholder="Azir, Vi, Rakan"></label>
+        <label class="full">Event-disabled champions <span class="muted">(optional)</span><input name="disabled" placeholder="Champion names, separated by commas"></label>
+      </div>
+      <datalist id="teamOptions"></datalist>
+      <div class="form-error" id="settingsError" role="alert"></div>
+      <div class="dialog-foot"><button type="button" class="button ghost" id="resetSeries">New series</button><button type="submit" class="button accent">Save settings</button></div>
+    </form>
+  </dialog>
+  <dialog id="resultDialog">
+    <div class="dialog-head"><div><h2>Record game result</h2><p>Choose the winner to advance the series.</p></div><button type="button" class="button ghost close-dialog" aria-label="Close results">×</button></div>
+    <div class="result-actions"><button type="button" class="button subtle" data-winner="us"></button><button type="button" class="button subtle" data-winner="them"></button></div>
+  </dialog>
+</body>
+</html>
