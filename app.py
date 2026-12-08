@@ -10,20 +10,23 @@ from secrets import token_urlsafe
 import sqlite3
 from urllib.parse import parse_qsl, quote, urlsplit
 
-from champions import Catalog
+from champions import Catalog, ROLES
 from chatgpt import AccountError, Accounts
 from coach import analyze, is_explanation_question, local_answer, report
 from draft import chat_moves, default_state, transition, validate, view
 from grid_scouting import SCOUT_FILE, load_scouting
 from history import GRID_DB, RUNTIME, status
+from lane_scouting import LANE_FILE, load_roles
 from match_model import MODEL_FILE, load_model
 from ranking_policy import RANK_FILE, load_ranking
+from tournament_patches import LCS_PATCHES
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "web"
 COOKIE = "draft_room_session"
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/styles.css": ("styles.css", "text/css")}
+          "/styles.css": ("styles.css", "text/css"),
+          **{f"/roles/{role.lower()}.png": (f"roles/{role.lower()}.png", "image/png") for role in ROLES}}
 
 
 class App:
@@ -33,6 +36,7 @@ class App:
         self.grid_path = grid_path
         self.draft_model = load_model(runtime / MODEL_FILE, grid_path)
         self.scouting = load_scouting(runtime / SCOUT_FILE, grid_path)
+        self.role_scouting = load_roles(runtime / LANE_FILE, grid_path)
         self.rank_policies = load_ranking(runtime / RANK_FILE, grid_path)
         self.catalog = Catalog(runtime / "champions.json")
         self.accounts = Accounts(runtime / "openai-registration.json", origin)
@@ -44,15 +48,17 @@ class App:
                 print(f"Data Dragon unavailable ({type(error).__name__}). Using the cached or fallback catalog.")
 
     def full_state(self, state):
-        analysis = analyze(state, self.catalog, self.grid_path, self.draft_model, self.scouting, self.rank_policies)
-        return {**view(state), "analysis": analysis, "report": report(state, analysis, self.catalog)}
+        analysis = analyze(state, self.catalog, self.grid_path, self.draft_model, self.scouting,
+                           self.rank_policies, self.role_scouting or {})
+        return {**view(state, self.catalog), "analysis": analysis, "report": report(state, analysis, self.catalog)}
 
     def bootstrap(self, browser):
         initial = default_state()
+        initial["config"]["rules"] = "lcs"
         source = status(self.grid_path)
         if source["games"]:
             initial["config"]["source"] = "grid"
-        return {"champions": self.catalog.rows, "patch": self.catalog.version,
+        return {"champions": self.catalog.rows, "patch": self.catalog.version, "tournamentPatches": LCS_PATCHES,
                 "grid": source, "auth": self.accounts.status(browser), **self.full_state(initial)}
 
     def draft(self, payload, browser):
@@ -83,12 +89,13 @@ class App:
         shortlist = [{"champion": catalog.name(row["id"]),
                       "reasons": [note for note in row["reasons"] if "sampled games" not in note]}
                      for row in analysis["recommendations"]]
+        draft = view(state, catalog)
         context = {"ourMapSide": state["config"]["side"], "firstDraftSide": state["config"]["first"],
                    "game": len(state["games"]) + 1, "fearless": state["config"]["fearless"],
-                   "nextEvent": view(state)["next"], "nextAlliedEvent": analysis["nextUs"],
+                   "nextEvent": draft["next"], "nextAlliedEvent": analysis["nextUs"],
                    "moves": [{**{k: v for k, v in row.items() if k != "id"}, "champion": catalog.name(row["id"])}
                              for row in state["actions"]],
-                   "unavailableChampions": [catalog.name(cid) for cid in view(state)["blocked"]],
+                   "unavailableChampions": [catalog.name(cid) for cid in draft["blocked"]],
                    "legalShortlist": shortlist, "openRoles": analysis["openRoles"], "gaps": analysis["gaps"],
                    "historicalStatistics": "Computed separately on device and not supplied to the model."}
         prompt = json.dumps({"question": text, "draft": context}, ensure_ascii=False)
@@ -141,7 +148,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET":
                 if target.path in ASSETS:
                     name, mime = ASSETS[target.path]
-                    self.respond(200, (STATIC / name).read_bytes(), mime + "; charset=utf-8")
+                    content_type = mime + "; charset=utf-8" if mime.startswith("text/") else mime
+                    self.respond(200, (STATIC / name).read_bytes(), content_type)
                 elif target.path == "/favicon.ico":
                     self.respond(204, b"", "image/x-icon")
                 elif target.path == "/api/bootstrap":

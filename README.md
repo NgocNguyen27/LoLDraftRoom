@@ -13,16 +13,16 @@ python app.py
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the Python process running. Use `python app.py --port 8766` for a port conflict. Use the printed IP address for the application and its OAuth callback.
 
-The app fetches Riot's Data Dragon catalog and uses Riot's CDN for champion icons. If Riot is unreachable, it uses its on-device cache or an offline roster with initials. The Data Dragon version is separate from the tournament patch. Use the event-disabled list to reflect that tournament's roster.
+The app fetches Riot's Data Dragon catalog and uses Riot's CDN for champion icons. If Riot is unreachable, it uses its on-device cache or an offline roster with initials.
 
 ## Rehearse a draft
 
-1. In **Match settings**, set both teams, your map side, first draft pick, and best-of format. You can add comfort picks and event-disabled champions.
+1. In **Match settings**, set both teams, your Game 1 map side, first draft pick, and best-of format. Select your event's **Tournament patch** before the first ban. LCS presets cover 26.1 through 26.23 and apply the patch roster plus known release-patch restrictions. Add any organizer restrictions under **Event-disabled champions**. The patch applies to the entire series.
 2. Click a recommendation on the active team's panel or use the center champion pool to record a pick or ban. **Why?** opens the explanation. Filter the pool by role, composition trait, or availability. **Undo** reverses the last current-game action.
 3. Your team is always on the left, with the **Draft assistant** and composition checklist below it. The opponent is on the right, with predictions from the same ranking logic. The center score follows the team order. When the other team acts first, the shortlist assumes its projected moves.
-4. After all 20 slots, select **Record result**. Full Fearless carries forward picks made by both teams. Ordinary bans expire. Change map side and draft order between games. To clear series history, choose **Match settings → New series**.
+4. After all 20 slots, select **Record result**. Full Fearless carries forward picks made by both teams. Ordinary bans expire. With **LCS 2026 · Right of Choice**, the previous loser selects map side or draft position and the previous winner chooses the remaining setting. Draft Room records the two choices in sequence. To clear series history, choose **Match settings → New series**.
 
-The 6/6/4/4 pro snake sequence is anchored to first draft position, which can differ from map side under First Selection. The app simulates the chosen settings and enforces draft availability and series closure. Tournament officials manage First Selection rights, event-specific restrictions, delays and remakes. [Riot First Selection](https://lolesports.com/en-US/lolesports/news/season-start-2026-lol-esports) · [LCS rulebook §9.4](https://static.wikia.nocookie.net/lolesports_gamepedia_en/images/2/22/LCS_2026_Rulebook.pdf/revision/latest?cb=20260113065351#page=36)
+The 6/6/4/4 pro snake sequence follows first draft position independently of map side. The LCS ruleset starts with manual Game 1 settings because Game 1 rights depend on the event stage. The patch presets block Shyvana on her 26.6 rework patch and Locke through his 26.13 release patch. Pick the competitive patch announced for your event. [LCS rulebook §§2.6–2.7](https://static.wikia.nocookie.net/lolesports_gamepedia_en/images/2/22/LCS_2026_Rulebook.pdf/revision/latest?cb=20260113065351#page=12) · [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) · [Patch 26.6](https://www.leagueoflegends.com/en-us/news/game-updates/league-of-legends-patch-26-6-notes/) · [Patch 26.13](https://www.leagueoflegends.com/en-us/news/game-updates/league-of-legends-patch-26-13-notes/)
 
 ## Draft edge and option swings
 
@@ -32,9 +32,21 @@ For two teams in the local GRID model, the board's 100-point draft edge shows th
 
 Before the board is full, the app projects both teams' remaining moves using its local draft heuristic. It weights the greedy completion at 60% and two near-best continuations at 20% each. The assistant compares up to 12 shortlisted candidates and pins the three highest ranked options. Each preview forces a different action and recalculates the projection. Its swing compares the resulting score with the current projection. If the opponent acts first, the previews assume the projected opponent moves before the next allied slot. Once drafting ends, the score uses the recorded picks and bans.
 
-Open **Why?** on any suggestion to see its current-game Draft Edge swing, the signed GRID and Fearless adjustments, and the shortlist signals. Each card gives a short reason. The GRID ranking applies separate ban and pick weights. The early pick round adds a bounded adjustment for champion win records and contested picks. The final pick round adds role-filtered matchup evidence against already recorded opponent picks. These slot adjustments have their own held-out replay below. Cards show recent team usage, win records, specific matchups and tradeoffs when available. Routine open-role fit stays in **Why?**. **Why?** shows those contributions and any evidence with zero ranking weight. Draft Edge and Win outlook use the previously backtested model. The recommendation replay below tests the rank against observed drafts.
+Open **Why?** on any suggestion to see its current-game Draft Edge swing, the signed GRID and Fearless adjustments, and the shortlist signals. Each card shows the champion's team and GRID-wide win rates with sample sizes when available. Early picks lead with those records, and flex reasons appear last. The GRID ranking applies separate ban and pick weights. The early pick round adds a bounded adjustment for champion win records and contested picks. The final pick round adds role-filtered matchup evidence against already recorded opponent picks. These slot adjustments have their own held-out replay below. Cards also show recent team usage, specific matchups and tradeoffs when available. Routine open-role fit stays in **Why?**. **Why?** shows those contributions and any evidence with zero ranking weight. Draft Edge and Win outlook use the previously backtested model. The recommendation replay below tests the rank against observed drafts.
 
 GRID scouting compares the champion's archive-wide record with the relevant team's record and team baseline. All rates show wins and sample sizes. It compares allied pair results, looks for opponent pairs a ban can disrupt, and displays how often an available partner was drafted with and without the targeted champion. These are historical associations across several patches and leagues. For opposing picks it uses game outcomes against one another and, where supported, same-role earned-gold differences near minute 15. Gold is read within 20 seconds of minute 15. Top, Mid and Bot roles are inferred only when a champion has the same role in every valid assignment of its recorded lineup. Matchups with fewer than five observed gold samples carry zero lane weight. Gold also reflects ganks and team play.
+
+Picked champions highlight their projected lane and show credible flex lanes in muted text. Draft Room reruns one-champion-per-role assignments after each pick or undo. A lock means the remaining credible assignments agree. GRID lane preferences use inferred player roles with team and patch evidence when available. The top three picks rank on their usual-lane assignments. Credible flex notes appear as context on those cards and in **Why?**. A distinct situational flex can appear on the optional fourth card.
+
+Set **Planned pick to protect** in Match settings to surface protective bans before locking a champion. The ranker can also surface threats to locked lanes, bans that shrink a repeatedly played opponent role pool, and picks that open a flex away from a revealed counter. Composition evidence recognizes poke, dive, peel, protecting a hypercarry, and side-lane pressure. These are champion-kit heuristics.
+
+Build the local lane and jungle proximity evidence after importing GRID.
+
+```powershell
+python lane_scouting.py ..\stl-hackathon-2026-grid-starter --sample-series 60
+```
+
+The builder resolves roles from historical rosters and samples positions between minutes 4 and 9. Low jungle proximity means the allied jungler was within 2,000 map units in at most 20% of the usable snapshots. The app shows early gold in those samples. The statistic measures proximity and gold, with contributions from roamers, lane swaps, and enemy pressure still possible. The pick ranking keeps the low-jungle-attention adjustment. Flexible roles and other strategy signals appear as context in **Why?**. Bans use the earlier tuned ban policy and duo-denial weights. Restart Draft Room to load the generated local evidence.
 
 Under Full Fearless, picking a champion makes it unavailable to both teams in every later game of the current series. The strategy compares the projected future availability of champions for each option with their recorded pick usage on both teams and configured allied comfort. The adjustment weights the remaining games by how many are expected to be played under even game odds. An ordinary in-game ban still expires. Later game outcomes and full future drafts are outside this estimate.
 
@@ -96,6 +108,22 @@ The report includes top-one and top-three agreement with the recorded action, me
 
 On the January 24–October 13, 2026 holdout, 421 games from 182 series yielded 4,210 picks and 1,684 second-phase bans. Adding both adjustments moved pick agreement from 13.90% to 15.18% (paired 95% interval for the change +0.42 to +2.11 percentage points). The gain came from early picks, which went from 9.86% to 12.31%. Late picks changed from 19.95% to 19.48%, with the interval crossing zero. Duo weights alone lifted overall pick agreement to 14.99%. Adding phase weights on top of duo weights raised it by 0.19 percentage points (interval −0.39 to +0.74). Second-phase ban agreement rose from 10.45% to 10.93% with duo weights (interval −0.06 to +0.94). Results are saved to `.draft-room/phase-duo-backtest.json`.
 
+## Draft strategy backtest
+
+```powershell
+python backtest_draft_strategy.py ..\stl-hackathon-2026-grid-starter
+```
+
+The replay compares the earlier phase-and-duo ranker, role inference alone, and the complete strategy. Each strategy signal is also tested on its own and added back to the other signals. By default, two decisions per phase are sampled from each compatible game in the final quarter of series. Role and jungle-proximity data come from before the holdout cutoff. The other scouting features use series completed before each evaluated series. Opponent replies use the recorded draft prefix available at that point. The replay uses the existing historical eligibility rules and has no record of private planned picks or event-specific restrictions.
+
+The report saves top-one, top-three and reciprocal-rank agreement, with paired top-three intervals resampled by series, to `.draft-room/strategy-tuned-backtest.json`. It also compares the tuned policy to the previous policies and counts additional recorded actions covered by the optional flex card. Active-only results restrict each comparison to positions where that signal scored a candidate in a relevant shortlist. The recorded action measures agreement with pro decisions. The archive observes the outcome of the draft that was played.
+
+Add `--audit-flex --slots-per-phase 6` to audit counter-avoidance on every pick in the compatible held-out drafts. The replay uses the usual-lane ranking and the optional fourth flex card. The audit saves under `.draft-room/counter-flex-audit-all-picks.json`.
+
+Use `--audit-ranked-flex` to reproduce the comparison between the retired Draft Edge promotion rule and the usual-lane ranking. The report counts top-three cards with a flex explanation, cards promoted by Draft Edge, and recorded picks gained or displaced. It covers every compatible held-out pick and also reports the original two-picks-per-phase sample in `.draft-room/ranked-flex-backtest.json`.
+
+Use `--audit-restored` to verify the restored usual-lane ranking on the same holdout and measure how often card four adds a recorded pick. The report saves under `.draft-room/restored-ranking-backtest.json`.
+
 ## AI connections
 
 The draft board currently operates locally. The following connection instructions apply when the chat interface is enabled.
@@ -122,6 +150,6 @@ Scouting uses up to 36 recent games per team and prefers the configured map side
 
 ## Assets and verification
 
-Official square champion icons are served from Riot's Data Dragon endpoint. The app includes Riot's non-endorsement notice and works independently of the game client. Follow Riot's registration and audit process before public rollout and check asset permission for submission footage. [Riot policies](https://developer.riotgames.com/policies/general) · [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon)
+Official square champion icons are served from Riot's Data Dragon endpoint. The five role icons in `web/roles` are the Gold position icons from Riot's developer asset pack. The app includes Riot's non-endorsement notice and works independently of the game client. Follow Riot's registration and audit process before public rollout and check asset permission for submission footage. [Riot policies](https://developer.riotgames.com/policies/general) · [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) · [Role icon pack](https://static.developer.riotgames.com/docs/lol/ranked-positions.zip)
 
 Run the workflow tests with `python -m unittest -v` and the JavaScript syntax check with `node --check web/app.js`. See [HACKATHON.md](HACKATHON.md) for Devpost submission requirements.

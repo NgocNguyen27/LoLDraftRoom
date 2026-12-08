@@ -16,7 +16,9 @@ from zstandard import ZstdCompressor
 from app import App
 from backtest_recommendations import BASELINE, FULL, ordered_ranks, prepare
 from chatgpt import Accounts, AccountError, ISSUER, PLAN_SCOPE, TOKEN_URL, b64
-from draft import ACTIONS, blocked, default_state, next_move, schedule, transition, validate
+from coach import recommendation_reasons
+from draft import ACTIONS, blocked, choice_turn, default_state, next_move, schedule, transition, validate
+from draft_strategy import DraftStrategy, RolePlans, composition_profile
 from duo_priority import DuoPlanner
 from evaluate_draft import Game, observations
 from fearless_strategy import evaluate_fearless, future_games
@@ -74,6 +76,158 @@ class DraftTest(unittest.TestCase):
         self.fill_draft(state)
         transition(state, {"type": "finish", "winner": "us"}, self.catalog)
         self.assertIsNone(next_move(validate(state, self.catalog)))
+
+    def test_lcs_choices_gate_draft_and_follow_previous_loser(self):
+        state = default_state()
+        state["config"].update(rules="lcs")
+        self.fill_draft(state)
+        past_picks = {move["id"] for move in state["actions"] if move["kind"] == "pick"}
+        transition(state, {"type": "finish", "winner": "us"}, self.catalog)
+        initial = self.app.full_state(state)
+        self.assertIsNone(initial["next"])
+        self.assertEqual(initial["choiceTurn"]["team"], "them")
+        self.assertEqual(initial["analysis"]["recommendations"], [])
+        with self.assertRaisesRegex(ValueError, "Complete Right of Choice"):
+            transition(state, {"type": "apply", "id": "Ahri"}, self.catalog)
+        with self.assertRaisesRegex(ValueError, "not that team's turn"):
+            transition(state, {"type": "choose", "team": "us", "axis": "side", "value": "red"}, self.catalog)
+        transition(state, {"type": "choose", "team": "them", "axis": "side", "value": "blue"}, self.catalog)
+        state = validate(json.loads(json.dumps(state)), self.catalog)
+        self.assertEqual((choice_turn(state)["team"], choice_turn(state)["axis"]), ("us", "order"))
+        with self.assertRaisesRegex(ValueError, "remaining option"):
+            transition(state, {"type": "choose", "team": "us", "axis": "side", "value": "red"}, self.catalog)
+        result = self.app.draft({"state": state, "operation": {
+            "type": "choose", "team": "us", "axis": "order", "value": "first"
+        }}, "")
+        state = validate(result["state"], self.catalog)
+        self.assertEqual((state["config"]["side"], state["config"]["first"]), ("red", "red"))
+        self.assertEqual(result["next"]["side"], "red")
+        self.assertTrue(past_picks <= set(result["blocked"]))
+        self.assertTrue(result["analysis"]["recommendations"])
+        self.fill_draft(state)
+        transition(state, {"type": "finish", "winner": "them"}, self.catalog)
+        self.assertEqual(choice_turn(state)["team"], "us")
+        transition(state, {"type": "choose", "team": "us", "axis": "order", "value": "second"}, self.catalog)
+        transition(state, {"type": "choose", "team": "them", "axis": "side", "value": "red"}, self.catalog)
+        state = validate(state, self.catalog)
+        self.assertEqual((state["config"]["side"], state["config"]["first"]), ("blue", "red"))
+        self.fill_draft(state)
+        transition(state, {"type": "finish", "winner": "us"}, self.catalog)
+        self.assertIsNone(choice_turn(validate(state, self.catalog)))
+
+    def test_tournament_patch_presets_enforce_release_and_rework_restrictions(self):
+        self.catalog.install([*self.catalog.rows,
+                              {"id": "Locke", "name": "Locke", "key": "", "roles": [], "image": ""},
+                              {"id": "Jade_Ahri", "name": "Jade Ahri", "key": "", "roles": [], "image": ""}],
+                             None)
+        state = transition(default_state(), {"type": "settings", "config": {
+            "patch": "26.6", "disabled": ["Ahri"],
+        }}, self.catalog)
+        result = self.app.full_state(state)
+        self.assertIn("rework", result["blocked"]["Shyvana"])
+        self.assertIn("roster", result["blocked"]["Locke"])
+        self.assertIn("roster", result["blocked"]["Jade_Ahri"])
+        self.assertEqual(result["blocked"]["Ahri"], "Event restriction")
+        for key in ("recommendations", "opponentRecommendations"):
+            self.assertTrue(result["analysis"][key])
+            self.assertFalse({row["id"] for row in result["analysis"][key]} & result["blocked"].keys())
+        with self.assertRaisesRegex(ValueError, "Major rework restriction"):
+            transition(state, {"type": "apply", "id": "Shyvana"}, self.catalog)
+        state = transition(state, {"type": "settings", "config": {"patch": "26.13"}}, self.catalog)
+        with self.assertRaisesRegex(ValueError, "New champion restriction"):
+            transition(state, {"type": "apply", "id": "Locke"}, self.catalog)
+        state = transition(state, {"type": "settings", "config": {"patch": "26.14"}}, self.catalog)
+        transition(state, {"type": "apply", "id": "Locke"}, self.catalog)
+        validate(state, self.catalog)
+        with self.assertRaisesRegex(ValueError, "Start a new series"):
+            transition(state, {"type": "settings", "config": {"patch": "26.13"}}, self.catalog)
+
+    def test_grid_flex_lanes_update_from_picks_and_undo(self):
+        roles = {"archive": {"Cassiopeia": {"Mid": 72, "Bot": 2, "Top": 2}, "Xayah": {"Bot": 177}},
+                 "teams": {"cloud9 kia": {"Cassiopeia": {"Mid": 7, "Bot": 2}}}}
+        self.app.role_scouting = roles
+        state = default_state()
+        state["config"]["source"] = "grid"
+        for _ in range(6):
+            transition(state, {"type": "apply", "id": None}, self.catalog)
+        for cid in ("Cassiopeia", "Leblanc", "Qiyana"):
+            transition(state, {"type": "apply", "id": cid}, self.catalog)
+        lane = self.app.full_state(state)["analysis"]["lanes"]["blue"]["Cassiopeia"]
+        self.assertEqual((lane["role"], lane["flex"], lane["locked"]), ("Mid", ["Bot"], False))
+        transition(state, {"type": "apply", "id": "Xayah"}, self.catalog)
+        lane = self.app.full_state(state)["analysis"]["lanes"]["blue"]["Cassiopeia"]
+        self.assertEqual((lane["role"], lane["flex"], lane["locked"]), ("Mid", [], True))
+        transition(state, {"type": "undo"}, self.catalog)
+        lane = self.app.full_state(state)["analysis"]["lanes"]["blue"]["Cassiopeia"]
+        self.assertEqual(lane["flex"], ["Bot"])
+
+    def test_high_edge_flex_stays_in_the_optional_slot(self):
+        self.app.role_scouting = {"archive": {"Cassiopeia": {"Mid": 72, "Bot": 8}, "Orianna": {"Mid": 30},
+                                             "Xayah": {"Bot": 80}},
+                                  "lowSupport": {"Bot|Xayah": (0, 8, 8)}}
+        state = default_state()
+        state["config"]["source"] = "grid"
+        for _ in range(6):
+            transition(state, {"type": "apply", "id": None}, self.catalog)
+        for cid in ("Orianna", "Leblanc", "Qiyana"):
+            transition(state, {"type": "apply", "id": cid}, self.catalog)
+        with patch("coach.projected_factors", return_value=({"Composition": 0.0}, True, {})):
+            baseline = self.app.full_state(state)["analysis"]["recommendations"]
+        self.assertEqual(len(baseline), 4)
+        self.assertTrue(all(row["primaryLane"] != "Mid" for row in baseline[:3]))
+
+        def projection(prefix, *_):
+            moves = prefix["actions"]
+            score = 5.0 if len(moves) == len(state["actions"]) + 1 and moves[-1]["id"] == "Cassiopeia" else 0.0
+            return {"Composition": score}, True, {}
+
+        with patch("coach.projected_factors", side_effect=projection):
+            cards = self.app.full_state(state)["analysis"]["recommendations"]
+        self.assertEqual([row["id"] for row in cards[:3]], [row["id"] for row in baseline[:3]])
+        self.assertEqual(cards[3]["id"], "Cassiopeia")
+        self.assertIn("Cassiopeia Bot", cards[3]["optionalFlex"])
+        self.assertEqual(cards[3]["draftDelta"], 5.0)
+        self.assertEqual(len({row["id"] for row in cards}), len(cards))
+
+    def test_flex_note_appears_on_a_ranked_pick_without_affecting_score(self):
+        state = default_state()
+        state["config"].update(source="grid", comfort=["Cassiopeia"])
+        for _ in range(6):
+            transition(state, {"type": "apply", "id": None}, self.catalog)
+        self.app.role_scouting = {"archive": {"Cassiopeia": {"Mid": 72}}}
+        with patch("coach.projected_factors", return_value=({"Composition": 0.0}, True, {})):
+            baseline = self.app.full_state(state)["analysis"]["recommendations"][:3]
+            self.app.role_scouting["archive"]["Cassiopeia"]["Bot"] = 8
+            ranked = self.app.full_state(state)["analysis"]["recommendations"][:3]
+        self.assertEqual([(row["id"], row["rankScore"]) for row in baseline],
+                         [(row["id"], row["rankScore"]) for row in ranked])
+        cassiopeia = next(row for row in ranked if row["id"] == "Cassiopeia")
+        self.assertEqual(cassiopeia["primaryLane"], "Mid")
+        self.assertEqual(cassiopeia["strategyPoints"], 0)
+        note = cassiopeia["cardReasons"][-1]
+        self.assertEqual(note["label"], "Flex option")
+        self.assertIn("Cassiopeia Bot", note["text"])
+        self.assertTrue(note["context"])
+
+    def test_strategy_explains_flex_protection_pool_pressure_and_low_support(self):
+        config = default_state()["config"]
+        config["plannedPick"] = "Cassiopeia"
+        evidence = {
+            "archive": {"Cassiopeia": {"Mid": 72, "Bot": 2}, "Leblanc": {"Mid": 29}, "Vex": {"Mid": 8}},
+            "teams": {"flyquest": {"Leblanc": {"Mid": 6}, "Orianna": {"Mid": 4}}},
+            "lane": {"Mid|Cassiopeia|Leblanc": (-3000, 6), "Mid|Leblanc|Vex": (-300, 6)},
+            "lowSupport": {"Mid|Vex": (-120, 8, 7)},
+        }
+        strategy = DraftStrategy(self.catalog, evidence, config, ["Cassiopeia"], ["Leblanc"], {"Vex"})
+        rows = {row["label"]: row for row in strategy.pick("Vex")}
+        self.assertIn("move Cassiopeia Bot", rows["Flex away from counter"]["detail"])
+        self.assertIn("7/8", rows["Can hold with less jungle attention"]["detail"])
+        strategy = DraftStrategy(self.catalog, evidence, config, [], ["Ornn"], {"Cassiopeia", "Leblanc", "Orianna"})
+        self.assertEqual({row["label"] for row in strategy.ban("Leblanc")},
+                         {"Protect the pick", "Squeeze the role pool"})
+        self.assertIn("Hypercarry + four protectors", composition_profile(["Jinx", "Lulu", "Ivern", "Shen", "Karma"]))
+        plans = RolePlans(self.catalog, evidence, config["team"], "")
+        self.assertEqual(plans.tags(["Cassiopeia"])["Cassiopeia"]["flex"], ["Bot"])
 
     def test_api_key_uses_openai_only_for_enabled_strategy_questions(self):
         key = "sk-synthetic-draft-fixture"
@@ -379,6 +533,41 @@ class DraftTest(unittest.TestCase):
         self.assertTrue(all(row["pickStage"] == "Early pick" and row["cardReasons"] for row in choices))
         self.assertTrue(all("Fits an open role" not in row["summary"] for row in choices))
         self.assertTrue(any(any(item["label"] == "Open role" for item in row["shortlistReasons"]) for row in choices))
+
+    def test_win_rates_are_always_shown_and_flex_comes_last(self):
+        config = {**default_state()["config"], "source": "grid"}
+        scouting = Scouting({
+            "totals": {"cloud9 kia": (20, 40), "flyquest": (20, 40)},
+            "picks": {"*": {"Azir": (30, 40)}, "cloud9 kia": {"Azir": (4, 5)}, "flyquest": {"Azir": (2, 4)}},
+        }, config, self.catalog)
+        sample = {"games": 10, "picks": {"Azir": 5}}
+        row = {
+            "id": "Azir", "kind": "pick", "pickStage": "Early pick", "draftDelta": -.4,
+            "scoutingReasons": [], "fearlessReasons": [], "stageReasons": [],
+            "shortlistReasons": [reason("Our comfort", "Comfort pick.", 1)],
+            "duoReasons": [reason("Duo", "Duo detail.", 1, "Duo summary.")],
+            "strategyReasons": [reason("Flex lanes", "Flex detail.", .1, "Can flex Mid or Bot."),
+                                reason("Peel", "Peel detail.", .1, "Adds peel.")],
+        }
+        early = recommendation_reasons(row, scouting, sample, sample, config)
+        self.assertEqual(early[0]["label"], "Win rate")
+        self.assertIn("Cloud9 Kia · 4/5 wins (80%)", early[0]["text"])
+        self.assertIn("small team sample", early[0]["text"])
+        self.assertIn("GRID-wide · 30/40 wins (75%)", early[0]["text"])
+        self.assertEqual(early[-1]["label"], "Flex lanes")
+
+        late = recommendation_reasons({**row, "pickStage": "Late pick"}, scouting, sample, sample, config)
+        self.assertEqual(late[0]["label"], "Duo")
+        self.assertEqual(sum(entry["label"] == "Win rate" for entry in late), 1)
+        self.assertEqual(late[-1]["label"], "Flex lanes")
+
+        ban = recommendation_reasons({**row, "kind": "ban", "pickStage": None}, scouting, sample, sample, config)
+        self.assertIn("FlyQuest · 2/4 wins (50%)", next(entry["text"] for entry in ban if entry["label"] == "Win rate"))
+        self.assertIn("unavailable", recommendation_reasons(row, None, sample, sample, config)[0]["text"])
+        ranked = recommendation_reasons({**row, "primaryLane": "Mid", "flexPlan": (0, "Can flex Bot.")},
+                                        scouting, sample, sample, config)
+        self.assertEqual(ranked[0]["label"], "Win rate")
+        self.assertEqual(ranked[-1]["label"], "Flex option")
 
     def test_weighted_scouting_explanation_reconciles_with_rank(self):
         kinds = dict.fromkeys(CATEGORIES, 0.0)

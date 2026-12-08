@@ -28,12 +28,16 @@
     <div id="notice" class="notice" role="status" hidden></div>
     <section class="card flow" aria-label="Draft progress">
       <div class="flow-top">
-        <div><span id="turnPill" class="turn-pill">GAME 1</span><h2 id="turnTitle">Loading draft</h2></div>
+        <div><span id="turnPill" class="turn-pill">GAME 1</span><h2 id="turnTitle" aria-live="polite" aria-atomic="true">Loading draft</h2></div>
         <div class="flow-actions">
           <button type="button" class="button ghost" id="undoButton" disabled>↶ Undo</button>
           <button type="button" class="button ghost" id="clearButton" disabled>Clear draft</button>
           <button type="button" class="button accent" id="completeButton" hidden>Record result</button>
         </div>
+      </div>
+      <div id="rightOfChoice" class="right-of-choice" hidden>
+        <p id="choicePrompt" role="status"></p>
+        <div id="choiceActions" class="choice-actions"></div>
       </div>
       <div id="steps" class="steps" aria-label="Tournament pick and ban sequence"></div>
     </section>
@@ -78,7 +82,12 @@
           </div>
           <div class="pool-tools">
             <div class="filters" id="filters" role="group" aria-label="Champion role">
-              <button type="button" data-role="All" aria-pressed="true">All roles</button><button type="button" data-role="Top" aria-pressed="false">Top</button><button type="button" data-role="Jungle" aria-pressed="false">Jungle</button><button type="button" data-role="Mid" aria-pressed="false">Mid</button><button type="button" data-role="Bot" aria-pressed="false">Bot</button><button type="button" data-role="Support" aria-pressed="false">Support</button>
+              <button type="button" data-role="All" aria-pressed="true">All roles</button>
+              <button type="button" data-role="Top" aria-label="Top" title="Top" aria-pressed="false"><img class="role-icon" src="/roles/top.png" alt=""></button>
+              <button type="button" data-role="Jungle" aria-label="Jungle" title="Jungle" aria-pressed="false"><img class="role-icon" src="/roles/jungle.png" alt=""></button>
+              <button type="button" data-role="Mid" aria-label="Mid" title="Mid" aria-pressed="false"><img class="role-icon" src="/roles/mid.png" alt=""></button>
+              <button type="button" data-role="Bot" aria-label="Bot" title="Bot" aria-pressed="false"><img class="role-icon" src="/roles/bot.png" alt=""></button>
+              <button type="button" data-role="Support" aria-label="Support" title="Support" aria-pressed="false"><img class="role-icon" src="/roles/support.png" alt=""></button>
             </div>
             <div class="pool-options">
               <div class="composition-filter">
@@ -122,8 +131,12 @@
         <label>First draft pick<select name="first"><option value="blue">Blue side</option><option value="red">Red side</option></select></label>
         <label>Series format<select name="format"><option value="1">Best of 1</option><option value="3">Best of 3</option><option value="5">Best of 5</option></select></label>
         <label>Scouting data<select name="source"><option value="demo">Synthetic demo</option><option value="grid">Local GRID import</option></select></label>
+        <label>Draft rules<select name="rules"><option value="lcs">LCS 2026 · Right of Choice</option><option value="manual">Manual side and pick order</option></select></label>
+        <label>Tournament patch<select name="patch" aria-describedby="patchHelp"></select></label>
+        <p id="patchHelp" class="sample full">Choose the event’s patch to apply LCS champion restrictions. Add event-specific disables below.</p>
         <label class="check full"><input type="checkbox" name="fearless"> Full Fearless Draft <small>Prior picks by both teams are unavailable across the series.</small></label>
         <label class="full">Our comfort champions <span class="muted">(optional)</span><input name="comfort" placeholder="Azir, Vi, Rakan"></label>
+        <label class="full">Planned pick to protect <span class="muted">(optional)</span><input name="plannedPick" placeholder="Champion name"></label>
         <label class="full">Event-disabled champions <span class="muted">(optional)</span><input name="disabled" placeholder="Champion names, separated by commas"></label>
       </div>
       <datalist id="teamOptions"></datalist>

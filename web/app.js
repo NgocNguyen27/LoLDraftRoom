@@ -65,6 +65,29 @@ function teamName(side) {
   return side === boardSides().ours ? config.team : config.opponent;
 }
 
+const choiceLabels = {blue:"Blue side", red:"Red side", first:"First pick", second:"Second pick"};
+
+function renderRightOfChoice(turn) {
+  $("#rightOfChoice").hidden = !turn;
+  if (!turn) return;
+  const {team, opponent} = ui.result.state.config;
+  const chooser = turn.team === "us" ? team : opponent;
+  const previousChooser = turn.team === "us" ? opponent : team;
+  const axes = turn.axis ? [turn.axis] : ["side", "order"];
+  $("#choicePrompt").textContent = turn.previous
+    ? previousChooser + " chose " + choiceLabels[turn.previous.value].toLowerCase() + ". "
+      + chooser + " chooses " + (turn.axis === "side" ? "map side." : "pick order.")
+    : chooser + " lost the previous game and chooses map side or pick order.";
+  $("#choiceActions").innerHTML = axes.flatMap(axis => (axis === "side" ? ["blue", "red"] : ["first", "second"])
+    .map(value => '<button type="button" class="button subtle" data-axis="' + axis
+      + '" data-value="' + value + '"' + (ui.busy ? " disabled" : "") + '>' + choiceLabels[value] + "</button>")).join("");
+}
+
+function roleIcon(role, hint) {
+  return '<img class="role-icon" src="/roles/' + escapeHtml(role.toLowerCase())
+    + '.png" alt="" title="' + escapeHtml(hint) + '">';
+}
+
 function renderSlots(side, kind) {
   const {state, finished} = ui.result;
   const latest = finished ? state.games.at(-1).actions : state.actions;
@@ -75,36 +98,55 @@ function renderSlots(side, kind) {
       const current = latest.length === index && ui.result.next;
       const label = move ? champName(move.id) : (titleCase(kind) + " " + (i + 1));
       const face = move?.id ? portrait(move.id) : '<span aria-hidden="true">' + (move ? "–" : i + 1) + "</span>";
-      const caption = move?.id && kind === "pick" ? '<span class="name">' + escapeHtml(label) + '</span>' : "";
+      const lane = kind === "pick" && ui.result.analysis.lanes?.[side]?.[move?.id];
+      const laneText = lane?.role
+        ? [lane.role + (lane.locked ? " · Locked" : ""), ...lane.flex.map(role => "Flex " + role)].join(" / ")
+        : "Lane unresolved";
+      const laneBadge = lane?.role
+        ? '<strong>' + roleIcon(lane.role, lane.role + (lane.locked ? " · Locked" : ""))
+          + (lane.locked ? '<span aria-hidden="true">🔒</span>' : "") + '</strong>'
+          + (lane.flex.length ? '<small>' + lane.flex.map(role => roleIcon(role, "Flex " + role)).join("") + '</small>' : "")
+        : "Lane ?";
+      const caption = move?.id && kind === "pick" ? '<span class="pick-caption"><span class="name">'
+        + escapeHtml(label) + '</span><span class="lane-tag" title="' + escapeHtml(lane?.detail || laneText)
+        + '">' + laneBadge + '</span></span>' : "";
       return '<div class="slot' + (move?.id ? " filled" : "") + (current ? " current" : "")
-        + '" title="' + escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '">' + face + caption + "</div>";
+        + '"' + (current ? ' aria-current="step"' : '')
+        + ' title="' + escapeHtml(lane ? label + " · " + laneText + " · " + lane.detail : label)
+        + '" aria-label="' + escapeHtml(lane ? label + " · " + laneText : label) + '">' + face + caption + "</div>";
     }).join("");
 }
 
 function renderBoard() {
-  const {state, next, order, wins, finished, blocked} = ui.result;
+  const {state, next, order, wins, finished, blocked, choiceTurn} = ui.result;
   const config = state.config;
   const game = state.games.length + (finished ? 0 : 1);
   const sides = boardSides();
   $("#matchup").textContent = config.team + " vs " + config.opponent + " · Best of " + config.format
-    + (config.fearless ? " · Full Fearless" : " · Tournament Draft");
+    + (config.fearless ? " · Full Fearless" : " · Tournament Draft")
+    + (config.patch ? " · Tournament patch " + config.patch : "");
   $("#turnPill").textContent = "GAME " + game;
-  $("#turnTitle").textContent = next ? teamName(next.side) + " to " + next.kind
+  const turnTitle = choiceTurn ? "Right of Choice" : next ? teamName(next.side) + " to " + next.kind
     : finished ? "Series complete" : "Draft complete";
+  if ($("#turnTitle").textContent !== turnTitle) $("#turnTitle").textContent = turnTitle;
   $("#undoButton").disabled = ui.busy || !state.actions.length;
   $("#clearButton").disabled = ui.busy || !state.actions.length;
   $("#skipButton").hidden = next?.kind !== "ban";
   $("#skipButton").disabled = ui.busy;
-  $("#completeButton").hidden = Boolean(next || finished);
+  $("#completeButton").hidden = Boolean(next || finished || choiceTurn);
   $("#completeButton").disabled = ui.busy;
 
-  $("#steps").innerHTML = ["First bans", "First picks", "Second bans", "Final picks"].map((label,phase) => {
-    const bars = order.map((turn,index)=>({turn,index})).filter(item=>item.turn.phase === phase+1)
+  renderRightOfChoice(choiceTurn);
+  $("#steps").hidden = Boolean(choiceTurn);
+  $("#steps").innerHTML = ["First bans", "First picks", "Second bans", "Final picks"].map((label,index) => {
+    const phase = index + 1;
+    const bars = order.map((turn,index)=>({turn,index})).filter(item=>item.turn.phase === phase)
       .map(({turn,index}) => '<span class="step ' + turn.side
            + (index < state.actions.length || finished ? " passed" : "")
            + (index === state.actions.length && next ? " active" : "") + '" title="'
            + escapeHtml(teamName(turn.side) + " · " + turn.kind) + '"></span>').join("");
-    return '<div><div class="phase-label">' + label + '</div><div class="phase-bars">' + bars + "</div></div>";
+    return '<div class="phase"' + (next?.phase === phase ? ' aria-current="step"' : '')
+      + '><div class="phase-label">' + label + '</div><div class="phase-bars">' + bars + "</div></div>";
   }).join("");
 
   for (const [selector, side, label, count] of [
@@ -112,12 +154,19 @@ function renderBoard() {
     ["#opponentTeam", sides.theirs, "Opponent", wins.them],
   ]) {
     const panel = $(selector);
-    panel.dataset.side = side;
-    panel.innerHTML = '<div class="team-label"><div><span class="side-label">' + titleCase(side) + ' side'
-      + (sides.first === side ? ' · First pick' : '') + '</span><h2>' + escapeHtml(teamName(side))
-      + '</h2></div><span>' + label + ' · ' + count + '</span></div>'
+    panel.dataset.side = choiceTurn ? "" : side;
+    panel.classList.toggle("is-next", next?.side === side);
+    const plans = !choiceTurn && ui.result.analysis.compPlans?.[side] || [];
+    const lowSupport = choiceTurn ? [] : Object.entries(ui.result.analysis.lanes?.[side] || {})
+      .filter(([, lane]) => lane.lowSupport)
+      .map(([cid, lane]) => '<span title="' + escapeHtml(lane.lowSupport) + '">' + escapeHtml(lane.role + " · " + champName(cid)) + '</span>');
+    const sideLabel = choiceTurn ? "Side pending" : titleCase(side) + " side" + (sides.first === side ? " · First pick" : "");
+    panel.innerHTML = '<div class="team-label"><div><span class="side-label">' + sideLabel + '</span><h2>' + escapeHtml(teamName(side))
+      + '</h2></div><span>' + label + ' · ' + count + (count === 1 ? ' win' : ' wins') + '</span></div>'
       + '<div class="picks" aria-label="Picks">' + renderSlots(side, "pick") + '</div>'
-      + '<div class="ban-row"><span>BANS</span><div class="bans">' + renderSlots(side, "ban") + '</div></div>';
+      + '<div class="ban-row"><span>BANS</span><div class="bans">' + renderSlots(side, "ban") + '</div></div>'
+      + (plans.length ? '<p class="sample comp-plans">' + escapeHtml(plans.join(" · ")) + '</p>' : "")
+      + (lowSupport.length ? '<p class="sample comp-plans">Low jungle attention · ' + lowSupport.join(", ") + '</p>' : "");
   }
 
   const fearless = Object.entries(blocked).filter(([,reason]) => reason.startsWith("Fearless"));
@@ -127,7 +176,7 @@ function renderBoard() {
   $("#dataBadge").textContent = config.source === "grid" ? "GRID · " + ui.grid.games + " games" : "Synthetic demo data";
   $("#poolHint").textContent = next
     ? "Select a champion to " + next.kind + " for " + teamName(next.side) + "."
-    : "Champion selection is closed for this draft.";
+    : choiceTurn ? "Complete Right of Choice to start the draft." : "Champion selection is closed for this draft.";
 }
 
 function renderPool() {
@@ -151,10 +200,10 @@ function renderPool() {
 }
 
 function renderDraftScore() {
-  const {analysis: {draftScore: score}, state} = ui.result;
+  const {analysis: {draftScore: score}, state, choiceTurn} = ui.result;
   const panel = $("#draftScore");
-  panel.hidden = !score;
-  if (!score) return;
+  panel.hidden = !score || Boolean(choiceTurn);
+  if (panel.hidden) return;
   const {team, opponent} = state.config;
   panel.dataset.side = boardSides().ours;
   const phase = score.projected ? "Projected" : "Final draft";
@@ -211,6 +260,10 @@ function renderCardReasons(rows) {
 }
 
 function renderOptions(target, action, rows, opponent = false) {
+  if (ui.result.choiceTurn) {
+    $(target).innerHTML = '<p class="sample">Waiting for Right of Choice.</p>';
+    return;
+  }
   const label = action ? "Next " + action.kind : (opponent ? "Opponent draft complete" : "Our draft complete");
   const cards = rows.map((row, index) => {
     const swing = row.draftDelta == null ? null : row.draftDelta * (opponent ? -1 : 1);
@@ -219,10 +272,12 @@ function renderOptions(target, action, rows, opponent = false) {
       + "</strong><span>Opp " + signedPoints(-swing) + "</span>";
     const name = champName(row.id);
     const applyLabel = "Record " + (opponent ? "opponent " : "our ") + row.kind + " " + name;
-    return '<div class="rec' + (index === 0 ? " primary-rec" : "") + '">'
+    const lane = row.optionalFlex ? "Optional flex" : row.primaryLane ? roleIcon(row.primaryLane, row.primaryLane) : "";
+    return '<div class="rec' + (row.optionalFlex ? " flex-rec" : index === 0 ? " primary-rec" : "") + '">'
       + '<button type="button" class="rec-select" data-apply-recommendation="' + index
       + '" aria-label="' + escapeHtml(applyLabel) + '"' + (canApply(action, row.id) ? "" : " disabled") + '>'
-      + '<span class="rec-portrait">' + portrait(row.id) + '</span><span class="rec-name">' + escapeHtml(name) + '</span>'
+      + '<span class="rec-portrait">' + portrait(row.id) + '</span><span class="rec-name">' + escapeHtml(name)
+      + (lane ? '<small class="rec-lane">' + lane + '</small>' : '') + '</span>'
       + '<span class="rec-impact' + swingClass + '">' + impact + '</span>'
       + '<span class="rec-summary">' + renderCardReasons(row.cardReasons) + '</span></button>'
       + '<button type="button" class="rec-why" data-recommendation="' + index
@@ -281,7 +336,9 @@ function showRecommendation(index, opponent = false) {
   const list = (title, rows, empty, digits = 3) => '<section><h3>' + title + '</h3>'
     + (rows.length ? '<ul>' + rows.map(entry => line(entry.label, entry.points, explain(entry), digits)).join('') + '</ul>'
       : '<p class="sample">' + empty + '</p>') + '</section>';
-  const totals = line("Draft Edge contribution", row.draftRankPoints, row.draftDelta == null
+  const totals = row.optionalFlex
+    ? line("Optional flex", null, "Draft Edge previews the champion pick. The lane plan is advisory.")
+    : line("Draft Edge contribution", row.draftRankPoints, row.draftDelta == null
     ? "Projection unavailable." : signedPoints(row.draftDelta) + " draft points × " + row.rankWeights.draft + " weight.")
     + line("Draft fit and recent priorities", row.fitRankPoints,
       "Shortlist " + row.score.toFixed(2) + " ÷ " + row.shortlistScale + " × " + row.rankWeights.shortlist + " weight.")
@@ -290,14 +347,17 @@ function showRecommendation(index, opponent = false) {
       row.stagePoints, "Slot-specific adjustment.") : "")
     + (row.duoReasons.length ? line("Duo strength and timing", row.duoPoints,
       "Pick rates use team drafts with both roles inferred. Win rates are for games played with the pair.") : "")
+    + (row.strategyReasons?.length ? line("Draft strategy", row.strategyPoints,
+      "Heuristic adjustment based on the visible drafts and available scouting.") : "")
     + line("Recommendation points", row.rankScore);
   const draftDrivers = row.swingDrivers.map(item => ({...item, detail: "Change in this factor after projecting the rest of the draft."}));
   $("#recommendationEvidence").innerHTML = '<div class="rec-dialog-summary">' + renderCardReasons(row.cardReasons) + '</div>'
-    + '<section><h3>How this option ranked</h3><ul>' + totals + '</ul></section>'
+    + '<section><h3>' + (row.optionalFlex ? "How to use this flex" : "How this option ranked") + '</h3><ul>' + totals + '</ul></section>'
     + list("Draft Edge factors", draftDrivers, "No measurable factor change at the displayed precision.", 1)
     + list("GRID scouting evidence", row.scoutingReasons, "No GRID outcome evidence for this option.")
-    + (row.duoReasons.length ? list("Lane duo evidence", row.duoReasons, "") : "")
-    + (row.pickStage ? list("Pick phase evidence", row.stageReasons, "No supported slot-specific evidence for this champion.") : "")
+    + (row.duoReasons.length && !row.optionalFlex ? list("Lane duo evidence", row.duoReasons, "") : "")
+    + (row.strategyReasons?.length ? list("Draft strategy evidence", row.strategyReasons, "") : "")
+    + (row.pickStage && !row.optionalFlex ? list("Pick phase evidence", row.stageReasons, "No supported slot-specific evidence for this champion.") : "")
     + list("Fearless series effect", row.fearlessReasons, "No later Fearless adjustment for this position.")
     + '<p class="sample">Small historical samples carry little or zero weight. Ranking adjustments are separate from the win outlook.</p>'
     + list("Shortlist signals", row.shortlistReasons, "This option entered the shortlist on GRID scouting evidence.");
@@ -352,12 +412,26 @@ function updateTeamFields(form, copySelection = false) {
   }
 }
 
+function updateDraftSettings(form) {
+  const {actions, games} = ui.result.state;
+  const active = actions.length > 0;
+  const lcsChoices = games.length > 0 && form.elements.rules.value === "lcs";
+  form.elements.side.disabled = active || lcsChoices;
+  form.elements.first.disabled = active || lcsChoices;
+  form.elements.rules.disabled = active;
+  form.elements.patch.disabled = active || games.length > 0;
+  $("#patchHelp").textContent = form.elements.patch.disabled
+    ? "Start a new series to change the tournament patch."
+    : "Choose the event’s patch to apply LCS champion restrictions. Add event-specific disables below.";
+}
+
 function openSettings() {
   if (!ui.result || ui.busy) return;
   const config = ui.result.state.config;
   const form = $("#settingsForm");
-  for (const field of ["team","opponent","side","first","format","source"]) form.elements[field].value = config[field];
+  for (const field of ["team","opponent","side","first","format","source","rules","patch"]) form.elements[field].value = config[field];
   for (const field of ["comfort","disabled"]) form.elements[field].value = config[field].map(champName).join(", ");
+  form.elements.plannedPick.value = config.plannedPick ? champName(config.plannedPick) : "";
   form.elements.fearless.checked = config.fearless;
   const names = ["Cloud9 Kia", "FlyQuest", "Team Liquid Alienware", "LYON"];
   $("#teamOptions").innerHTML = names.map(name => '<option value="' + escapeHtml(name) + '"></option>').join("");
@@ -369,6 +443,7 @@ function openSettings() {
     select.value = ui.grid.teams.find(team => team.toLowerCase() === config[name].toLowerCase()) || "";
   }
   updateTeamFields(form);
+  updateDraftSettings(form);
   $("#settingsError").textContent = "";
   $("#settingsDialog").showModal();
 }
@@ -391,6 +466,13 @@ document.addEventListener("error", event => {
 }, true);
 
 $("#settingsButton").addEventListener("click", openSettings);
+$("#choiceActions").addEventListener("click", event => {
+  const button = event.target.closest("[data-axis]");
+  const turn = ui.result?.choiceTurn;
+  if (turn && button && !button.disabled) {
+    operation({type:"choose", team:turn.team, axis:button.dataset.axis, value:button.dataset.value});
+  }
+});
 document.querySelectorAll(".close-dialog").forEach(button => button.addEventListener("click", ()=>button.closest("dialog").close()));
 for (const [selector, opponent] of [["#recommendations", false], ["#opponentRecommendations", true]]) {
   $(selector).addEventListener("click", event => {
@@ -448,12 +530,16 @@ $("#resetSeries").addEventListener("click", ()=>{
   }, $("#settingsError"));
 });
 $("#settingsForm").elements.source.addEventListener("change", event => updateTeamFields(event.target.form, true));
+$("#settingsForm").elements.rules.addEventListener("change", event => updateDraftSettings(event.target.form));
 $("#settingsForm").addEventListener("submit", event=>{
   event.preventDefault();
   const form = event.currentTarget;
   const fields = new FormData(form);
   try {
     const config = Object.fromEntries(fields);
+    for (const field of ["side", "first", "rules", "patch"]) {
+      config[field] ??= form.elements[field].value;
+    }
     if (fields.has("gridTeam")) {
       config.team = fields.get("gridTeam");
       config.opponent = fields.get("gridOpponent");
@@ -467,6 +553,9 @@ $("#settingsForm").addEventListener("submit", event=>{
     config.fearless = form.elements.fearless.checked;
     config.comfort = readChampionList(config.comfort);
     config.disabled = readChampionList(config.disabled);
+    const planned = readChampionList(config.plannedPick);
+    if (planned.length > 1) throw new Error("Choose one planned pick to protect.");
+    config.plannedPick = planned[0] || "";
     const draft = ui.result.state;
     const matchupChanged = ["team", "opponent"].some(name =>
       config[name].trim().toLowerCase() !== draft.config[name].toLowerCase());
@@ -483,6 +572,9 @@ async function start() {
     ui.catalog = new Map(data.champions.map(row=>[row.id,row]));
     ui.grid = data.grid;
     ui.patch = data.patch;
+    const patchSelect = $("#settingsForm").elements.patch;
+    patchSelect.add(new Option("Custom · manual disables", ""));
+    for (const patch of data.tournamentPatches) patchSelect.add(new Option("LCS " + patch, patch));
     for (const {label} of data.analysis.composition) $("#compositionFilter").add(new Option(label, label));
     let cleared = false;
     try {

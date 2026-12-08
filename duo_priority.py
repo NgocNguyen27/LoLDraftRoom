@@ -30,7 +30,7 @@ class Duo:
 
 
 class DuoPlanner:
-    def __init__(self, catalog, scouting, config, order, slot, allies, enemies, available):
+    def __init__(self, catalog, scouting, config, order, slot, allies, enemies, available, strategy=None):
         self.catalog = catalog
         self.scouting = scouting
         self.is_pick = order[slot]["kind"] == "pick"
@@ -40,6 +40,7 @@ class DuoPlanner:
         self.available = available
         self.entries = defaultdict(list)
         self.roles_fit = {}
+        self.strategy = strategy if self.is_pick and strategy and strategy.primary_only else None
         own_picks = [(i, move["phase"]) for i, move in enumerate(order)
                      if move["kind"] == "pick" and move["side"] == config["side"]]
         self.pick = next((n for n, (i, _) in enumerate(own_picks, 1) if i == slot), None)
@@ -81,6 +82,9 @@ class DuoPlanner:
                     self.entries[cid].append(entry)
 
     def champion_roles(self, cid):
+        if self.strategy:
+            role = self.strategy.usual_role(cid)
+            return (role,) if role else ()
         return self.catalog.by_id.get(cid, {}).get("roles", ())
 
     def lift(self, group, scope, roles, pair, record):
@@ -106,6 +110,10 @@ class DuoPlanner:
 
     def fits(self, entry):
         rest = tuple(cid for cid in self.locked if cid not in entry.champions)
+        if self.strategy:
+            assigned = tuple(self.strategy.usual_role(cid) for cid in entry.champions)
+            occupied = {self.strategy.usual_role(cid) for cid in rest}
+            return assigned == entry.roles and occupied.isdisjoint(assigned)
         key = rest, entry.roles
         if key not in self.roles_fit:
             self.roles_fit[key] = any(len(assignment) == len(rest) and not assignment.intersection(entry.roles)
