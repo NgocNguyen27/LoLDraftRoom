@@ -1,6 +1,6 @@
 """Explain the local evidence that changes the order of legal draft options."""
 
-from grid_scouting import LANING_ROLES, ordered_pair
+from draft_room.grid.scouting import LANING_ROLES, ordered_pair
 
 CATEGORIES = ('Champion records', 'Pairings', 'Head-to-head', 'Lane gold')
 

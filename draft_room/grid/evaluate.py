@@ -5,19 +5,19 @@ from collections import Counter, defaultdict, deque
 from contextlib import closing
 from dataclasses import dataclass
 import heapq
-import json
 from math import log
 from pathlib import Path
 from random import Random
 import sqlite3
-from tempfile import NamedTemporaryFile
 
-from champions import Catalog
-from draft_score import draft_factors
-from history import GRID_DB, RUNTIME, csv_rows
-from match_model import (BASE_KEYS, DRAFT_KEYS, MODEL_FILE, MODEL_VERSION,
+from draft_room.analysis.draft_score import draft_factors
+from draft_room.analysis.match_model import (BASE_KEYS, DRAFT_KEYS, MODEL_FILE, MODEL_VERSION,
                          draft_features, grid_database_signature,
                          sigmoid, strength_features, weighted_sum)
+from draft_room.artifacts import save_json
+from draft_room.domain.champions import Catalog
+from draft_room.grid.history import csv_rows
+from draft_room.paths import GRID_DB, RUNTIME
 
 
 @dataclass(frozen=True)
@@ -235,10 +235,7 @@ def save_local_model(database, snapshot, models, metrics_by_model, draft_interva
             "strength": models["Team, players and side"], "combined": models["Strength + learned draft"],
             "validation": {"models": metrics_by_model, "draft_interval": draft_interval,
                            "draft_supported": draft_interval[0] > 0.0}}
-    with NamedTemporaryFile("w", encoding="utf-8", dir=RUNTIME, suffix=".tmp", delete=False) as out:
-        staged = Path(out.name)
-        json.dump(data, out, separators=(",", ":"))
-    staged.replace(path)
+    save_json(path, data)
     print(f"Saved local model to {path}.")
 
 

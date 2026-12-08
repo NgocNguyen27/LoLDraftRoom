@@ -9,14 +9,15 @@ from math import log
 from pathlib import Path
 import re
 from statistics import mean
-from tempfile import NamedTemporaryFile
 
 import zstandard
 
-from champions import Catalog, ROLES
-from evaluate_draft import read_results
-from history import GRID_DB, RUNTIME, csv_rows
-from match_model import grid_database_signature
+from draft_room.analysis.match_model import grid_database_signature
+from draft_room.artifacts import save_json
+from draft_room.domain.champions import Catalog, ROLES
+from draft_room.grid.evaluate import read_results
+from draft_room.grid.history import csv_rows
+from draft_room.paths import GRID_DB, RUNTIME
 
 LANE_FILE = "grid-role-scouting.json"
 CLOCK = re.compile(r'"currentSeconds"\s*:\s*(?:2[4-9]\d|[34]\d\d|5[0-4]\d)(?=[,.}\s])')
@@ -53,9 +54,11 @@ def resolve_rosters(games, catalog):
 
 
 def sample_series(path, targets):
-    """Use one complete alive-position snapshot per 15-second bin."""
+    """Use the most complete alive-position snapshot in each 15-second bin."""
     snapshots = defaultdict(dict)
     dead = defaultdict(set)
+    roster = {key: {pid for lineup in lineups for pid, _ in lineup.values()}
+              for key, lineups in targets.items()}
     session = 0
     with zstandard.open(path, "rt", encoding="utf-8") as stream:
         for line in stream:
@@ -82,10 +85,15 @@ def sample_series(path, targets):
                         pos = player.get("position") or {}
                         x, y = pos.get("x"), pos.get("y")
                         gold = player.get("totalMoneyEarned")
-                        if pid not in dead[key] and all(isinstance(v, (int, float)) for v in (x, y, gold)):
+                        if (pid in roster[key] and pid not in dead[key]
+                                and all(isinstance(v, (int, float)) for v in (x, y, gold))):
                             if 2800 < x + y < 27200:
                                 sample[pid] = (x, y, gold)
-                    snapshots[key][int(second) // 15] = sample
+                    bucket = int(second) // 15
+                    previous = snapshots[key].get(bucket)
+                    quality = len(sample), second
+                    if previous is None or quality >= previous[0]:
+                        snapshots[key][bucket] = quality, sample
     observations = []
     for key, bins in snapshots.items():
         a, b = targets[key]
@@ -95,7 +103,7 @@ def sample_series(path, targets):
                 pid, cid = own[role]
                 other_pid, other_cid = rival[role]
                 close, gold = [], []
-                for bucket, snap in sorted(bins.items()):
+                for bucket, (_, snap) in sorted(bins.items()):
                     if not {pid, jg, other_pid} <= snap.keys():
                         continue
                     x, y, earned = snap[pid]
@@ -165,11 +173,10 @@ def main():
     parser.add_argument("grid_root", type=Path)
     parser.add_argument("--sample-series", type=int, default=60)
     args = parser.parse_args()
+    if args.sample_series < 0:
+        parser.error("--sample-series must be nonnegative.")
     data = build(args.grid_root, GRID_DB, Catalog(RUNTIME / "champions.json"), args.sample_series)
-    with NamedTemporaryFile("w", encoding="utf-8", dir=RUNTIME, delete=False, suffix=".tmp") as output:
-        staged = Path(output.name)
-        json.dump(data, output, separators=(",", ":"))
-    staged.replace(RUNTIME / LANE_FILE)
+    save_json(RUNTIME / LANE_FILE, data)
     print(f"Resolved {data['resolved']}/{data['games']} GRID games. "
           f"Sampled {data['telemetrySeries']} series for {len(data['lowSupport'])} champion-role profiles.")
 

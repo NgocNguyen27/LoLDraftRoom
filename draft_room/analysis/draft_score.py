@@ -1,6 +1,6 @@
 """Reusable, symmetric scoring for a draft and its counterfactual completions."""
 
-from champions import CARRY, ENGAGE, FRONTLINE, MAGIC, PAIRINGS, ROLES
+from draft_room.domain.champions import CARRY, ENGAGE, FRONTLINE, MAGIC, PAIRINGS, ROLES
 
 EDGE_SCALE = 2.0
 

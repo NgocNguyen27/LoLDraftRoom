@@ -2,8 +2,8 @@
 
 from functools import cache
 
-from draft import wins
-from recommend_evidence import evidence_points, reason
+from draft_room.analysis.recommend_evidence import evidence_points, reason
+from draft_room.domain.state import wins
 
 
 def future_games(state):

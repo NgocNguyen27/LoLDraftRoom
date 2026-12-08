@@ -4,21 +4,21 @@ import argparse
 from collections import Counter, defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 import heapq
-import json
 from pathlib import Path
 from random import Random
 
-from backtest_archive import archive
-from champions import Catalog
-from coach import complete_draft, legal_choices, projected_factors, ranked, score_balance, team_picks
-from draft import default_state, other, schedule
-from draft_score import draft_factors
-from evaluate_draft import MatchHistory, fit_validated, metrics, paired_interval, predict, read_results
-from fearless_strategy import evaluate_fearless, future_games, pool_priority
-from grid_scouting import duo_summary, ordered_pair, outcome_summary
-from history import GRID_DB, RUNTIME
-from match_model import BASE_KEYS, DRAFT_KEYS, GridMatchup, draft_features, strength_features
-from recommend_evidence import CATEGORIES, Scouting, evidence_points, scouting_points
+from draft_room.analysis.coach import complete_draft, legal_choices, projected_factors, ranked, score_balance, team_picks
+from draft_room.analysis.draft_score import draft_factors
+from draft_room.analysis.fearless_strategy import evaluate_fearless, future_games, pool_priority
+from draft_room.analysis.match_model import BASE_KEYS, DRAFT_KEYS, GridMatchup, draft_features, strength_features
+from draft_room.analysis.recommend_evidence import CATEGORIES, Scouting, evidence_points, scouting_points
+from draft_room.artifacts import save_json
+from draft_room.backtests.archive import archive
+from draft_room.domain.champions import Catalog
+from draft_room.domain.state import default_state, other, schedule
+from draft_room.grid.evaluate import MatchHistory, fit_validated, metrics, observations, paired_interval, predict, read_results
+from draft_room.grid.scouting import duo_summary, ordered_pair, outcome_summary
+from draft_room.paths import GRID_DB, RUNTIME
 
 FEARLESS = "Fearless"
 FULL = "Full"
@@ -352,8 +352,6 @@ def print_summary(ranking, forecast):
 
 
 def main():
-    from evaluate_draft import observations
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("grid_root", type=Path)
     parser.add_argument("--workers", type=int, default=4, choices=range(1, 9))
@@ -387,8 +385,7 @@ def main():
     print_summary(ranking, forecast)
     dates = {"holdout_start": grouped[test_start][0].day,
              "holdout_end": max(game.day for group in grouped[test_start:] for game in group)}
-    args.report.write_text(json.dumps({"dates": dates, "coverage": coverage, "ranking": ranking, "forecast": forecast},
-                                     indent=2) + "\n", encoding="utf-8")
+    save_json(args.report, {"dates": dates, "coverage": coverage, "ranking": ranking, "forecast": forecast}, indent=2)
     print(f"\nSaved aggregate results to {args.report}.")
 
 

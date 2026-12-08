@@ -6,14 +6,15 @@ from itertools import combinations, product
 import json
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 
 import zstandard
 
-from champions import Catalog, ROLES
-from evaluate_draft import read_results
-from history import GRID_DB, RUNTIME, csv_rows
-from match_model import grid_database_signature
+from draft_room.analysis.match_model import grid_database_signature
+from draft_room.artifacts import save_json
+from draft_room.domain.champions import Catalog, ROLES
+from draft_room.grid.evaluate import read_results
+from draft_room.grid.history import csv_rows
+from draft_room.paths import GRID_DB, RUNTIME
 
 SCOUT_FILE = "grid-scouting.json"
 SCOUT_VERSION = 3
@@ -189,10 +190,7 @@ def main():
         data["lane"], covered = lane_summary(args.grid_root, games, catalog)
     data.update(version=SCOUT_VERSION, database_sha256=grid_database_signature(GRID_DB), games=len(games),
                 lane_games=covered, through=max(game.day for game in games))
-    with NamedTemporaryFile("w", encoding="utf-8", dir=RUNTIME, suffix=".tmp", delete=False) as output:
-        staged = Path(output.name)
-        json.dump(data, output, separators=(",", ":"))
-    staged.replace(RUNTIME / SCOUT_FILE)
+    save_json(RUNTIME / SCOUT_FILE, data)
     print(f"Built local scouting from {len(games)} games, including {covered} with inferred lane gold.")
     for kind, group in data["duos"].items():
         print(f"{kind}: {len(group['pairs']['*'])} pairs in {group['lineups']['*']} role-resolved team drafts.")

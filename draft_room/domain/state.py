@@ -2,7 +2,7 @@
 
 import re
 
-from tournament_patches import LCS_PATCHES, patch_restrictions
+from draft_room.domain.tournament_patches import LCS_PATCHES, patch_restrictions
 
 SIDES = ("blue", "red")
 CHOICES = {"side": SIDES, "order": ("first", "second")}

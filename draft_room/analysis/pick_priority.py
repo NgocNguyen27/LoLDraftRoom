@@ -1,8 +1,8 @@
 """Slot-specific pick evidence, kept separate from the backtested base rank."""
 
-from champions import ROLES
-from draft_score import role_assignments
-from recommend_evidence import evidence_points, reason
+from draft_room.analysis.draft_score import role_assignments
+from draft_room.analysis.recommend_evidence import evidence_points, reason
+from draft_room.domain.champions import ROLES
 
 
 def stage_for(slot):

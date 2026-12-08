@@ -15,6 +15,15 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the Python process run
 
 The app fetches Riot's Data Dragon catalog and uses Riot's CDN for champion icons. If Riot is unreachable, it uses its on-device cache or an offline roster with initials.
 
+## Project structure
+
+- `draft_room/domain/` defines the champion catalog and draft rules.
+- `draft_room/analysis/` scores draft options and explains recommendations.
+- `draft_room/grid/` imports GRID data and builds scouting and model artifacts.
+- `draft_room/backtests/` replays historical drafts and evaluates ranking policies.
+- `draft_room/web/` serves the app and handles account connections. `web/` contains the browser modules and assets.
+- `tests/` covers draft workflows, scouting, and account connections.
+
 ## Rehearse a draft
 
 1. In **Match settings**, set both teams, your Game 1 map side, first draft pick, and best-of format. Select your event's **Tournament patch** before the first ban. LCS presets cover 26.1 through 26.23 and apply the patch roster plus known release-patch restrictions. Add any organizer restrictions under **Event-disabled champions**. The patch applies to the entire series.
@@ -43,7 +52,7 @@ Set **Planned pick to protect** in Match settings to surface protective bans bef
 Build the local lane and jungle proximity evidence after importing GRID.
 
 ```powershell
-python lane_scouting.py ..\stl-hackathon-2026-grid-starter --sample-series 60
+python -m draft_room.grid.lane_scouting ..\stl-hackathon-2026-grid-starter --sample-series 60
 ```
 
 The builder resolves roles from historical rosters and samples positions between minutes 4 and 9. Low jungle proximity means the allied jungler was within 2,000 map units in at most 20% of the usable snapshots. The app shows early gold in those samples. The statistic measures proximity and gold, with contributions from roamers, lane swaps, and enemy pressure still possible. The pick ranking keeps the low-jungle-attention adjustment. Flexible roles and other strategy signals appear as context in **Why?**. Bans use the earlier tuned ban policy and duo-denial weights. Restart Draft Room to load the generated local evidence.
@@ -53,8 +62,8 @@ Under Full Fearless, picking a champion makes it unavailable to both teams in ev
 Build the scouting summaries and retrain the win model with the authorized GRID checkout that matches the local import.
 
 ```powershell
-python grid_scouting.py ..\stl-hackathon-2026-grid-starter
-python evaluate_draft.py ..\stl-hackathon-2026-grid-starter --save-model
+python -m draft_room.grid.scouting ..\stl-hackathon-2026-grid-starter
+python -m draft_room.grid.evaluate ..\stl-hackathon-2026-grid-starter --save-model
 ```
 
 Restart the app to load both summaries. The ignored `.draft-room` output is tied to the exact imported database. Rebuild it after a fresh import.
@@ -66,7 +75,7 @@ On the current import, the 414 held-out games across 182 series yielded a Brier 
 ## Recommendation ranking backtest
 
 ```powershell
-python backtest_recommendations.py ..\stl-hackathon-2026-grid-starter
+python -m draft_room.backtests.recommendations ..\stl-hackathon-2026-grid-starter
 ```
 
 The evaluator reconstructs the recorded first pick, map sides, ban/pick sequence and best-of format from GRID. It holds out the latest quarter of series and samples one game per holdout series and one decision from each of its four draft phases. Each policy has the same observed prefix and candidate pool. Except for the ablated feature, it uses the live shortlist, draft projection and ranking rules. For earlier scouting, it uses only series whose final game was on an earlier UTC day. Team and player ratings and lineups come from the same earlier history. The game patch is available before the draft. The replay uses the champion catalog and the documented Locke release cutoff. Per-event disabled lists and team-specific comfort settings are unavailable.
@@ -88,8 +97,8 @@ When a strong duo is available, recommendations can name specific picks in the s
 ## Tune the ban and pick rankings
 
 ```powershell
-python tune_ranking.py ..\stl-hackathon-2026-grid-starter --save-weights
-python tune_ranking.py ..\stl-hackathon-2026-grid-starter --audit-weights
+python -m draft_room.backtests.tune_ranking ..\stl-hackathon-2026-grid-starter --save-weights
+python -m draft_room.backtests.tune_ranking ..\stl-hackathon-2026-grid-starter --audit-weights
 ```
 
 The tuner chooses a separate profile for bans and picks by reciprocal rank within the top three, using the middle validation period. The profiles are frozen before replaying the final quarter of series. The audit holds the tuned draft and role/priority weights fixed while removing scouting and Fearless signals. All reports and weights stay in the ignored `.draft-room` directory. Restart Draft Room after saving the new weights. Weight files are tied to the local import.
@@ -99,7 +108,7 @@ The tuned ranker matched the recorded action in its top three on 11.68% of 728 h
 ## Phase and duo backtest
 
 ```powershell
-python backtest_phase_duos.py ..\stl-hackathon-2026-grid-starter
+python -m draft_room.backtests.phase_duos ..\stl-hackathon-2026-grid-starter
 ```
 
 This replays all picks and second-phase bans in compatible drafts from the same chronological holdout. Each decision uses the recorded prefix, the existing frozen ban and pick weights, and only scouting from series whose final game was on an earlier UTC day. The observed earlier games of a current series supply its known Fearless locks. Four policies share the legal champion pool and projection. They differ in whether phase-specific and lane-duo adjustments apply to the shortlist and final rank.
@@ -111,7 +120,7 @@ On the January 24–October 13, 2026 holdout, 421 games from 182 series yielded 
 ## Draft strategy backtest
 
 ```powershell
-python backtest_draft_strategy.py ..\stl-hackathon-2026-grid-starter
+python -m draft_room.backtests.draft_strategy ..\stl-hackathon-2026-grid-starter
 ```
 
 The replay compares the earlier phase-and-duo ranker, role inference alone, and the complete strategy. Each strategy signal is also tested on its own and added back to the other signals. By default, two decisions per phase are sampled from each compatible game in the final quarter of series. Role and jungle-proximity data come from before the holdout cutoff. The other scouting features use series completed before each evaluated series. Opponent replies use the recorded draft prefix available at that point. The replay uses the existing historical eligibility rules and has no record of private planned picks or event-specific restrictions.
@@ -139,7 +148,7 @@ ChatGPT receives the typed question, manually recorded draft and a locally compu
 The default **Synthetic demo** source uses invented sample drafts. For official historical data, use a GRID checkout under a license that permits your use. The hackathon starter license was tied to the event period, including judging. Check your rights before using event data after that period. Keep the checkout outside the project, and keep the generated database in its ignored runtime directory.
 
 ```powershell
-python history.py ..\stl-hackathon-2026-grid-starter --team 'Cloud9 Kia' --team 'FlyQuest' --max-series 40
+python -m draft_room.grid.history ..\stl-hackathon-2026-grid-starter --team 'Cloud9 Kia' --team 'FlyQuest' --max-series 40
 ```
 
 To load every team in the checkout, run the same command with no `--team` filters and `--max-series 0`.
@@ -152,4 +161,4 @@ Scouting uses up to 36 recent games per team and prefers the configured map side
 
 Official square champion icons are served from Riot's Data Dragon endpoint. The five role icons in `web/roles` are the Gold position icons from Riot's developer asset pack. The app includes Riot's non-endorsement notice and works independently of the game client. Follow Riot's registration and audit process before public rollout and check asset permission for submission footage. [Riot policies](https://developer.riotgames.com/policies/general) · [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) · [Role icon pack](https://static.developer.riotgames.com/docs/lol/ranked-positions.zip)
 
-Run the workflow tests with `python -m unittest -v` and the JavaScript syntax check with `node --check web/app.js`. See [HACKATHON.md](HACKATHON.md) for Devpost submission requirements.
+Run the workflow tests with `python -m unittest -v` and the JavaScript syntax check with `node --check web/app.mjs`. See [HACKATHON.md](HACKATHON.md) for Devpost submission requirements.

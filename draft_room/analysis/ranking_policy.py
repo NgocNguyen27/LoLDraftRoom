@@ -2,8 +2,8 @@
 
 import json
 
-from match_model import grid_database_signature
-from recommend_evidence import CATEGORIES, evidence_points
+from draft_room.analysis.match_model import grid_database_signature
+from draft_room.analysis.recommend_evidence import CATEGORIES, evidence_points
 
 RANK_FILE = "grid-rank-weights.json"
 RANK_VERSION = 1

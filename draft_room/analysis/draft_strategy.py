@@ -3,9 +3,9 @@
 from itertools import product
 from math import log
 
-from champions import ROLES
-from grid_scouting import ordered_pair
-from recommend_evidence import reason
+from draft_room.analysis.recommend_evidence import reason
+from draft_room.domain.champions import ROLES
+from draft_room.grid.scouting import ordered_pair
 
 LANES = ("Top", "Mid", "Bot")
 POKE = set("Caitlyn Corki Ezreal Jayce Nidalee Varus Velkoz Xerath Ziggs Zoe".split())

@@ -11,10 +11,10 @@ import random
 import re
 import sqlite3
 
-from champions import normalize
+from draft_room.domain.champions import normalize
+from draft_room.domain.state import other
+from draft_room.paths import GRID_DB
 
-RUNTIME = Path(__file__).resolve().parent / ".draft-room"
-GRID_DB = RUNTIME / "grid.sqlite3"
 DRAFT_FEED_EVENTS = frozenset((
     "grid-started-feed", "series-started-game", "series-!started-game", "series-ended-game",
     "team-banned-character", "team-!banned-character",
@@ -117,7 +117,6 @@ def analytics_history(state, catalog, path):
           if config["source"] == "grid" else demo_db())
     db.row_factory = sqlite3.Row
     try:
-        from draft import other
         return (team_history(db, config["team"], config["side"], catalog),
                 team_history(db, config["opponent"], other(config["side"]), catalog))
     finally:
@@ -259,7 +258,7 @@ def import_grid(root, db_path, selected, max_series):
     return count, ban_count
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description="Import a licensed local GRID starter data checkout.")
     parser.add_argument("root", type=Path)
     parser.add_argument("--team", action="append", default=[], help="Filter by team. May be repeated.")
@@ -269,3 +268,7 @@ if __name__ == "__main__":
         parser.error("--max-series must be nonnegative.")
     count, ban_count = import_grid(args.root.resolve(), GRID_DB, args.team, args.max_series)
     print(f"Imported {count} games ({ban_count} with complete ban logs) into {GRID_DB}.")
+
+
+if __name__ == "__main__":
+    main()

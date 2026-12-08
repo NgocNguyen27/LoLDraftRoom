@@ -13,21 +13,22 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from zstandard import ZstdCompressor
 
-from app import App
-from backtest_recommendations import BASELINE, FULL, ordered_ranks, prepare
-from chatgpt import Accounts, AccountError, ISSUER, PLAN_SCOPE, TOKEN_URL, b64
-from coach import recommendation_reasons
-from draft import ACTIONS, blocked, choice_turn, default_state, next_move, schedule, transition, validate
-from draft_strategy import DraftStrategy, RolePlans, composition_profile
-from duo_priority import DuoPlanner
-from evaluate_draft import Game, observations
-from fearless_strategy import evaluate_fearless, future_games
-from grid_scouting import fixed_roles, gold_snapshots, ordered_pair
-from history import analytics_history, import_grid, status
-from pick_priority import PickPriority
-from ranking_policy import LEGACY, rank_components, scout_breakdown, scout_score, scout_totals
-from recommend_evidence import CATEGORIES, Scouting, evidence_points, reason
-from match_model import BASE_KEYS, DRAFT_KEYS, GridMatchup
+from draft_room.web.server import App
+from draft_room.backtests.recommendations import BASELINE, FULL, ordered_ranks, prepare
+from draft_room.web.chatgpt import Accounts, AccountError, ISSUER, PLAN_SCOPE, TOKEN_URL, b64
+from draft_room.analysis.coach import recommendation_reasons
+from draft_room.domain.state import ACTIONS, blocked, choice_turn, default_state, next_move, schedule, transition, validate
+from draft_room.analysis.draft_strategy import DraftStrategy, RolePlans, composition_profile
+from draft_room.analysis.duo_priority import DuoPlanner
+from draft_room.grid.evaluate import Game, observations
+from draft_room.analysis.fearless_strategy import evaluate_fearless, future_games
+from draft_room.grid.scouting import fixed_roles, gold_snapshots, ordered_pair
+from draft_room.grid.history import analytics_history, import_grid, status
+from draft_room.grid.lane_scouting import sample_series
+from draft_room.analysis.pick_priority import PickPriority
+from draft_room.analysis.ranking_policy import LEGACY, rank_components, scout_breakdown, scout_score, scout_totals
+from draft_room.analysis.recommend_evidence import CATEGORIES, Scouting, evidence_points, reason
+from draft_room.analysis.match_model import BASE_KEYS, DRAFT_KEYS, GridMatchup
 
 
 class DraftTest(unittest.TestCase):
@@ -171,7 +172,7 @@ class DraftTest(unittest.TestCase):
             transition(state, {"type": "apply", "id": None}, self.catalog)
         for cid in ("Orianna", "Leblanc", "Qiyana"):
             transition(state, {"type": "apply", "id": cid}, self.catalog)
-        with patch("coach.projected_factors", return_value=({"Composition": 0.0}, True, {})):
+        with patch("draft_room.analysis.coach.projected_factors", return_value=({"Composition": 0.0}, True, {})):
             baseline = self.app.full_state(state)["analysis"]["recommendations"]
         self.assertEqual(len(baseline), 4)
         self.assertTrue(all(row["primaryLane"] != "Mid" for row in baseline[:3]))
@@ -181,7 +182,7 @@ class DraftTest(unittest.TestCase):
             score = 5.0 if len(moves) == len(state["actions"]) + 1 and moves[-1]["id"] == "Cassiopeia" else 0.0
             return {"Composition": score}, True, {}
 
-        with patch("coach.projected_factors", side_effect=projection):
+        with patch("draft_room.analysis.coach.projected_factors", side_effect=projection):
             cards = self.app.full_state(state)["analysis"]["recommendations"]
         self.assertEqual([row["id"] for row in cards[:3]], [row["id"] for row in baseline[:3]])
         self.assertEqual(cards[3]["id"], "Cassiopeia")
@@ -195,7 +196,7 @@ class DraftTest(unittest.TestCase):
         for _ in range(6):
             transition(state, {"type": "apply", "id": None}, self.catalog)
         self.app.role_scouting = {"archive": {"Cassiopeia": {"Mid": 72}}}
-        with patch("coach.projected_factors", return_value=({"Composition": 0.0}, True, {})):
+        with patch("draft_room.analysis.coach.projected_factors", return_value=({"Composition": 0.0}, True, {})):
             baseline = self.app.full_state(state)["analysis"]["recommendations"][:3]
             self.app.role_scouting["archive"]["Cassiopeia"]["Bot"] = 8
             ranked = self.app.full_state(state)["analysis"]["recommendations"][:3]
@@ -249,7 +250,7 @@ class DraftTest(unittest.TestCase):
             b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events)
         )
         strategy = {"type": "chat", "text": "Should I target mid lane?", "useModel": True}
-        with patch("chatgpt.urlopen", return_value=stream) as network:
+        with patch("draft_room.web.chatgpt.urlopen", return_value=stream) as network:
             result = self.app.draft({"state": state, "operation": strategy}, browser)
             self.assertEqual(result["assistantMode"], "OpenAI API")
             self.assertEqual(result["assistant"], "Consider the exposed mid lane.")
@@ -277,7 +278,7 @@ class DraftTest(unittest.TestCase):
             self.app.accounts.set_api_key(browser, "invalid")
         self.assertEqual(self.app.accounts.status(browser)["model"], "gpt-4.1-mini")
         failure = HTTPError("https://api.openai.com/v1/responses", 401, key, None, None)
-        with patch("chatgpt.urlopen", side_effect=failure):
+        with patch("draft_room.web.chatgpt.urlopen", side_effect=failure):
             result = self.app.draft({"state": default_state(), "operation": {
                 "type": "chat", "text": "Which champion should we ban?", "useModel": True,
             }}, browser)
@@ -601,6 +602,27 @@ class DraftTest(unittest.TestCase):
         self.assertEqual(fixed_roles(("Ornn", "Vi", "Azir", "Jinx", "Nautilus"), self.catalog),
                          {"Top": "Ornn", "Mid": "Azir", "Bot": "Jinx"})
 
+    def test_early_lane_telemetry_keeps_complete_snapshots(self):
+        roles = ("Top", "Jungle", "Mid", "Bot")
+        lineups = tuple({role: (side + role, side + role) for role in roles} for side in ("a", "b"))
+        players = [{"id": pid, "alive": True,
+                    "position": {"x": 12000, "y": 12000} if role == "Jungle" else {"x": 5000, "y": 5000},
+                    "totalMoneyEarned": 4000 if pid.startswith("a") else 4200}
+                   for lineup in lineups for role, (pid, _) in lineup.items()]
+
+        def frame(second, roster):
+            return {"events": [{"type": "state", "seriesState": {"games": [{
+                "id": "g", "clock": {"currentSeconds": second}, "teams": [{"players": roster}],
+            }]}}]}
+
+        lines = [event for second in range(420, 540, 15)
+                 for event in (frame(second, players), frame(second + 1, players[:1]))]
+        feed = self.path / "early-lanes.zst"
+        feed.write_bytes(ZstdCompressor().compress("\n".join(map(json.dumps, lines)).encode()))
+        observations = sample_series(feed, {("1", "g"): lineups})
+        self.assertEqual(len(observations), 6)
+        self.assertIn(("Top", "aTop", "bTop", -200), observations)
+
     def test_fearless_values_denial_and_our_comfort_in_later_games(self):
         state = default_state()
         self.assertEqual(future_games(state), (2, 1.5))
@@ -711,7 +733,7 @@ class OAuthTest(unittest.TestCase):
                 return keys
 
             callback = {"state": params["state"], "client_id": "oaiapp_test", "code": "test-code"}
-            with patch("chatgpt.read_json", side_effect=provider):
+            with patch("draft_room.web.chatgpt.read_json", side_effect=provider):
                 with self.assertRaises(AccountError):
                     accounts.complete("other-browser", callback)
                 browser = accounts.complete("browser", callback)

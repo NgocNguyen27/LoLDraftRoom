@@ -1,17 +1,17 @@
 """Combine tournament legality, local team history, and draft heuristics."""
 
-from champions import CARRY, COMPOSITION_TRAITS, ENGAGE, FRONTLINE, MAGIC, PAIRINGS, ROLES
-from draft import blocked, choice_turn, next_move, other, schedule
-from draft_score import balance, draft_factors, factor_drivers, pick_rate, role_assignments, role_coverage
-from draft_strategy import DraftStrategy, RolePlans, composition_profile, low_support_detail
-from duo_priority import DuoPlanner
-from fearless_strategy import evaluate_fearless, future_games
-from history import analytics_history
-from pick_priority import PickPriority
-from ranking_policy import (LEGACY, SHORTLIST_SCALE, SHORTLIST_SIZE, rank_components, rank_key,
+from draft_room.analysis.draft_score import balance, draft_factors, factor_drivers, pick_rate, role_assignments, role_coverage
+from draft_room.analysis.draft_strategy import DraftStrategy, RolePlans, composition_profile, low_support_detail
+from draft_room.analysis.duo_priority import DuoPlanner
+from draft_room.analysis.fearless_strategy import evaluate_fearless, future_games
+from draft_room.analysis.match_model import grid_matchup, sigmoid
+from draft_room.analysis.pick_priority import PickPriority
+from draft_room.analysis.ranking_policy import (LEGACY, SHORTLIST_SCALE, SHORTLIST_SIZE, rank_components, rank_key,
                             scout_breakdown, shortlist_priority)
-from recommend_evidence import CATEGORIES, Scouting, evidence_points, reason, record_text, win_rate
-from match_model import grid_matchup, sigmoid
+from draft_room.analysis.recommend_evidence import CATEGORIES, Scouting, evidence_points, reason, record_text, win_rate
+from draft_room.domain.champions import CARRY, COMPOSITION_TRAITS, ENGAGE, FRONTLINE, MAGIC, PAIRINGS, ROLES
+from draft_room.domain.state import blocked, choice_turn, next_move, other, schedule
+from draft_room.grid.history import analytics_history
 
 FLEX_REASON_LABELS = {"Flex lanes", "Flex away from counter"}
 

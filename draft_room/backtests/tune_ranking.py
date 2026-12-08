@@ -6,22 +6,22 @@ from functools import partial
 from itertools import product
 import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
-from backtest_archive import archive
-from backtest_recommendations import prepare
-from champions import Catalog
-from coach import complete_draft, legal_choices, projected_factors, ranked, score_balance, team_picks
-from draft import other, schedule
-from duo_priority import DuoPlanner
-from evaluate_draft import fit_validated, observations, paired_interval, read_results
-from fearless_strategy import evaluate_fearless, future_games
-from history import GRID_DB, RUNTIME
-from match_model import BASE_KEYS, DRAFT_KEYS, GridMatchup, grid_database_signature
-from pick_priority import PickPriority
-from ranking_policy import (DRAFT_ONLY, LEGACY, RANK_FILE, RANK_VERSION, SHORTLIST_SIZE,
+from draft_room.analysis.coach import complete_draft, legal_choices, projected_factors, ranked, score_balance, team_picks
+from draft_room.analysis.duo_priority import DuoPlanner
+from draft_room.analysis.fearless_strategy import evaluate_fearless, future_games
+from draft_room.analysis.match_model import BASE_KEYS, DRAFT_KEYS, GridMatchup, grid_database_signature
+from draft_room.analysis.pick_priority import PickPriority
+from draft_room.analysis.ranking_policy import (DRAFT_ONLY, LEGACY, RANK_FILE, RANK_VERSION, SHORTLIST_SIZE,
                             load_ranking, rank_components, rank_key, scout_score, scout_totals, shortlist_priority)
-from recommend_evidence import CATEGORIES, evidence_points
+from draft_room.analysis.recommend_evidence import CATEGORIES, evidence_points
+from draft_room.artifacts import save_json
+from draft_room.backtests.archive import archive
+from draft_room.backtests.recommendations import prepare
+from draft_room.domain.champions import Catalog
+from draft_room.domain.state import other, schedule
+from draft_room.grid.evaluate import fit_validated, observations, paired_interval, read_results
+from draft_room.paths import GRID_DB, RUNTIME
 
 CURRENT = "Current"
 PREVIOUS = "Draft only"
@@ -213,14 +213,6 @@ def final_model(rows, subset):
                          [example for _, games in rows[start:cutoff] for example in games], BASE_KEYS + DRAFT_KEYS)
 
 
-def save_json(path, result):
-    with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as target:
-        temp = Path(target.name)
-        json.dump(result, target, indent=2)
-        target.write("\n")
-    temp.replace(path)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("grid_root", type=Path)
@@ -248,7 +240,7 @@ def main():
             tested = replay(pool, jobs, "Holdout audit")
         report["holdout"] = compare(tested)
         report["evidence_audit"] = evidence_audit(tested)
-        save_json(report_path, report)
+        save_json(report_path, report, indent=2)
         print(f"Saved {report_path}.")
         return
 
@@ -272,10 +264,10 @@ def main():
                         "holdout_end": max(game.day for group in grouped[held_out:] for game in group)},
               "profiles": len(options), "validation": selection, "coverage": coverage,
               "holdout": compare(tested), "weights": weights}
-    save_json(report_path, report)
+    save_json(report_path, report, indent=2)
     print(f"Saved {report_path}.")
     if args.save_weights:
-        save_json(RUNTIME / RANK_FILE, report)
+        save_json(RUNTIME / RANK_FILE, report, indent=2)
         print(f"Saved {RUNTIME / RANK_FILE}.")
 
 

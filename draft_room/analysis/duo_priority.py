@@ -3,10 +3,10 @@
 from collections import defaultdict
 from dataclasses import dataclass
 
-from champions import PAIRINGS
-from draft_score import role_assignments
-from grid_scouting import DUO_ROLES
-from recommend_evidence import reason, win_rate
+from draft_room.analysis.draft_score import role_assignments
+from draft_room.analysis.recommend_evidence import reason, win_rate
+from draft_room.domain.champions import PAIRINGS
+from draft_room.grid.scouting import DUO_ROLES
 
 IMPORTANCE = {"Bot–Support": 1.0, "Mid–Jungle": .55}
 MIN_GAMES = {"*": 8, "team": 4}

@@ -7,22 +7,23 @@ from functools import partial
 import json
 from pathlib import Path
 
-from backtest_archive import archive
-from backtest_recommendations import prepare
-from champions import Catalog
-from coach import (FLEX_REASON_LABELS, flex_candidates, legal_choices, ranked,
+from draft_room.analysis.coach import (FLEX_REASON_LABELS, flex_candidates, legal_choices, ranked,
                    recommendation_priority, team_picks)
-from draft import other, schedule
-from draft_strategy import DraftStrategy
-from duo_priority import DuoPlanner
-from evaluate_draft import observations, paired_interval, read_results
-from fearless_strategy import future_games
-from history import GRID_DB, RUNTIME
-from lane_scouting import build_from_games
-from match_model import grid_database_signature
-from pick_priority import PickPriority
-from ranking_policy import RANK_FILE, SHORTLIST_SIZE, load_ranking, rank_components, rank_key, shortlist_priority
-from tune_ranking import final_model, initialize, measures, project_options, save_json
+from draft_room.analysis.draft_strategy import DraftStrategy
+from draft_room.analysis.duo_priority import DuoPlanner
+from draft_room.analysis.fearless_strategy import future_games
+from draft_room.analysis.match_model import grid_database_signature
+from draft_room.analysis.pick_priority import PickPriority
+from draft_room.analysis.ranking_policy import RANK_FILE, SHORTLIST_SIZE, load_ranking, rank_components, rank_key, shortlist_priority
+from draft_room.artifacts import save_json
+from draft_room.backtests.archive import archive
+from draft_room.backtests.recommendations import prepare
+from draft_room.backtests.tune_ranking import final_model, initialize, measures, project_options
+from draft_room.domain.champions import Catalog
+from draft_room.domain.state import other, schedule
+from draft_room.grid.evaluate import observations, paired_interval, read_results
+from draft_room.grid.lane_scouting import build_from_games
+from draft_room.paths import GRID_DB, RUNTIME
 
 BASE = "Previous phase + duo ranking"
 ROLES_ONLY = "Role inference only"

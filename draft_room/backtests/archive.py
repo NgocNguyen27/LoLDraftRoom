@@ -2,15 +2,15 @@
 
 from collections import defaultdict
 import json
-from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 
 import zstandard
 
-from grid_scouting import LANE_CLOCK, fixed_roles
-from history import GRID_DB, RUNTIME, csv_rows
-from match_model import grid_database_signature
+from draft_room.analysis.match_model import grid_database_signature
+from draft_room.artifacts import save_json
+from draft_room.grid.history import csv_rows
+from draft_room.grid.scouting import LANE_CLOCK, fixed_roles
+from draft_room.paths import GRID_DB, RUNTIME
 
 CACHE = RUNTIME / "grid-draft-replay.json"
 VERSION = 1
@@ -91,9 +91,6 @@ def archive(root, grouped, catalog, refresh=False):
         order.update(picks)
         lane.update(gold)
     data = {"version": VERSION, "database_sha256": signature, "drafts": order, "lane": lane}
-    with NamedTemporaryFile("w", encoding="utf-8", dir=RUNTIME, delete=False, suffix=".tmp") as target:
-        staged = Path(target.name)
-        json.dump(data, target, separators=(",", ":"))
-    staged.replace(CACHE)
+    save_json(CACHE, data)
     return data
 
